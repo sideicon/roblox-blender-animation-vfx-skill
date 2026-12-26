@@ -7,6 +7,12 @@ description: Adapt an uploaded anime or action clip into a Roblox-style 3D anima
 
 Act as the animator. Inspect the supplied footage, author the performance, render and check the result, and deliver the files. The scripts build what you key. They do not infer choreography from pixels.
 
+## Check the workspace
+
+Use this folder's scripts and reference files from Codex, Claude Code or a compatible skill host. Resolve paths from this `SKILL.md`. Keep source clips, private assets and generated projects in a separate working folder. Never publish user material as part of a demo.
+
+Check access to the footage, Blender or `bpy`, and FFmpeg before promising a render. When the host cannot read a video, use available frames or ask for key frames and timestamps. If the host cannot run Blender, still produce the shot ledger, an editable `take.json` when the brief is sufficient, and the exact local build commands. Identify any untested output. Never describe a plan as a rendered movie.
+
 ## Agree on the take
 
 Use choices the person already gave. Ask the missing creative choices together, in plain language, before committing to the look.
