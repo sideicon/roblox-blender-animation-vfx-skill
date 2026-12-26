@@ -1,0 +1,5 @@
+# Headless Blender runtime for Python 3.11
+bpy==4.5.18
+numpy==1.26.4
+Pillow>=10
+imageio-ffmpeg>=0.5

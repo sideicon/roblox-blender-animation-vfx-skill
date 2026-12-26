@@ -1,0 +1,36 @@
+# Local environments and editor state
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.env
+.env.*
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Blender backup files and generated projects
+*.blend[0-9]*
+*.blend@
+*.log
+*.zip
+/output/
+/demo/
+/rough/
+/final/
+/renders/
+/review/
+/frames/
+/sources/
+/clips/
+**/animation.blend
+**/audio/
+**/Studio/
+*.mp4
+!assets/tidebreak.mp4
+*.mov
+*.mkv
+*.wav
