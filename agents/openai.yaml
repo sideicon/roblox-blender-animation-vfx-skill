@@ -1,4 +1,0 @@
-interface:
-  display_name: "Roblox Animation in Blender"
-  short_description: "Animate R15 and R6 with tiered VFX, motion and sound"
-  default_prompt: "Use $roblox-blender to adapt my uploaded clip into an editable Blender animation, a video with selectable effect and sound tiers, and a Roblox Studio package."

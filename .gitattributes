@@ -1,8 +1,0 @@
-* text=auto eol=lf
-*.blend binary
-*.glb binary
-*.png binary
-*.jpg binary
-*.mp4 binary
-*.gif binary
-*.luau linguist-language=Luau
