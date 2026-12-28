@@ -7,11 +7,13 @@ First check for an existing private Python at `~/.cache/roblox-blender/Scripts/p
 ```powershell
 py -3.11 -m venv "$HOME/.cache/roblox-blender"
 $python = "$HOME/.cache/roblox-blender/Scripts/python.exe"
-& $python -m pip install Pillow imageio-ffmpeg
+& $python -m pip install "Pillow>=10.1" imageio-ffmpeg "numpy==1.26.4"
 & $python -m pip install bpy==4.5.18
 ```
 
 The last line is only for a headless Python environment without a Blender executable. In Blender CLI mode, launch **a fresh process** for each build or render. The builder resets the background scene. Use separate output folders for revisions. Scripts accept paths with spaces when quoted.
+
+For [tier selection and optimization](quality.md), [shadow copies](shadow.md) or [secondary motion](motion.md) follow the dedicated workflow. The comparison and move tools run in ordinary Python. The matte renderer requires Blender or `bpy`.
 
 ## Source timing
 
@@ -43,10 +45,10 @@ blender -b --factory-startup --python-exit-code 1 -P scripts/check.py -- final
 blender -b --factory-startup --python-exit-code 1 -P scripts/render.py -- final --samples 24
 ```
 
-- Use `assets/tidebreak.json` for the full cinematic demonstration or `assets/pulse.json` for a short punch. Add `--rig R6` to the build command to use the six-part variant. `--blocking` omits effects, sound and Studio packaging.
+- Use `assets/template.json` to verify the neutral rig. Add `--rig R6` to the build command to use the six-part variant. `--blocking` omits effects, sound and Studio packaging.
 - Each actor uses the matching model in `assets/rigs`. For a rig redesign, change the matching layout JSON in a working copy and run `scripts/rigs.py` with Blender in the background. This replaces both pairs of model files in that copy. Check the GLBs after reimport by lifting one limb and inspecting its opposite and the attached socket. Recheck limb lengths, leg and arm solvers when proportions change.
 - Run `scripts/check.py` on a fresh helper-generated build. It reopens the Blender project, compares samples, visibility and audio placement, and checks the Studio XML if present. Changes made directly in Blender will understandably differ. Review intentional edits in context.
-- Render test frames inside the actual frame range. Add `--optix` on supported NVIDIA devices. Omit it for CPU. `--resume` skips files already present, so only use it for an interrupted render with identical settings. Keep low-res test frames separate. The encoder expects a complete consecutive PNG sequence.
+- Render test frames inside the actual frame range. Add `--optix` on supported NVIDIA devices. Use `--cull` to hide inactive FX geometry during the render. Run one GPU render at a time on devices with limited VRAM. Omit it for CPU. `--resume` skips files already present, so only use it for an interrupted render with identical settings. Keep low-res test frames separate. The encoder expects a complete consecutive PNG sequence.
 - Use `--width` for previews. Omit it for the take's intended resolution. Use matching aspect ratios. Preserve fractional frame rates such as 23.976 where applicable. Allow disk space for all PNGs. A long project may need per-shot builds and a final assembly.
 - The generated `animation.blend` is editable. The timeline is the common input to both builds. To carry changes across platforms, revise the take and regenerate, or sample the edited Blender armature into the rig's rest basis and rebuild the corresponding Studio data. Changing the Blender file alone will leave the previous Studio export untouched. The encoder reads `audio/mix.wav`. After editing the Blender sequencer, render a new matching mix before encoding.
 - For supplied rigs, inspect a copy with script execution disabled. Map controls against the real joint hierarchy and rest axes, key the actual rig, then bake evaluated transforms. Use the exact target rig in Studio for retargeting tests. Custom assets require project-specific import and alignment. The helper's built-in rigs are block approximations.
@@ -74,4 +76,4 @@ python scripts/media.py compare reference.mp4 film match.mp4 --start 1.25
 1. Reopen the saved project in a new process. Check the armature, posed parts, visible stage, markers, effects and relative sound paths. Render one frame before, during and after each major contact, plus both sides of cuts. Check the encoded video using the same inspection command as the source. Compare frames at matching times. For suspicious movement, inspect every frame through the interval. Check occlusion, foot slip, clipping, unintentional spins, frozen trails and excess glare.
 2. Check stream resolution, frame count, duration, audible onsets and tail. Listen when possible. In the mix, peaks should stay below full scale. Use an extra silent lead-in or tail only when the reference or user calls for it.
 3. When Studio is in scope, check the `Studio` folder. Open `Preview.rbxlx` and run Play when Studio is available. Verify camera restoration, cleanup, retrigger and cancellation. Test `PlayMove` on a dummy of the same rig and check a moving hand, a released effect and the native sequence markers. If Studio is unavailable, check XML, decode the ordered Timeline chunks, inspect pose parents and validate Luau with a compatible tool if available. Report untested runtime behavior.
-4. Deliver `film.mp4`, `animation.blend`, `take.json`, `audio/`, any `sources/`, and the shot ledger. Include `Studio/` for a Studio delivery. Keep raw reference frames, caches and temporary renders separate. The place is for preview, the model is for insertion, and the included Studio instructions explain the two playback methods. Warn when Studio audio still needs approved IDs. See [Roblox audio imports](https://create.roblox.com/docs/audio/assets), [native sequences](https://create.roblox.com/docs/reference/engine/classes/KeyframeSequence), and [joint compatibility](https://create.roblox.com/docs/reference/engine/classes/AnimationConstraint).
+4. Deliver `film.mp4`, [the interactive replay](showcase.md) (`film.html`, `replay.json`, `contacts.json`), `animation.blend`, `rig/`, `source.json`, `take.json`, `budget.json`, `audio/`, any `sources/`, and the shot ledger. Include `Studio/` for a Studio delivery. Keep raw reference frames, caches and temporary renders separate. The place is for preview, the model is for insertion, and the included Studio instructions explain the two playback methods. Warn when Studio audio still needs approved IDs. See [Roblox audio imports](https://create.roblox.com/docs/audio/assets), [native sequences](https://create.roblox.com/docs/reference/engine/classes/KeyframeSequence), and [joint compatibility](https://create.roblox.com/docs/reference/engine/classes/AnimationConstraint).

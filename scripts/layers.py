@@ -45,7 +45,11 @@ class Drawing:
             axes = [side, -side]
         else:
             axes = [side, up, -side, -up]
-        self.rows([[p + a * w for a in axes] for p, w in zip(points, widths)], [slot], not flat)
+        self.rows(
+            [[p + a * w for a in axes] for p, w in zip(points, widths)],
+            [slot],
+            not flat,
+        )
 
 
 def interval(d, f):
@@ -75,7 +79,9 @@ def eye_mask(d, take, frame, f, tracks):
     if "protect" not in d:
         return None
     guard = eye_guard(
-        frame, socket_position(take["rig"], frame, d["protect"], "Gaze"), d.get("margin", 0.63)
+        frame,
+        socket_position(take["rig"], frame, d["protect"], "Gaze"),
+        d.get("margin", 0.63),
     )
     if "point" in d:
         root = Vector(d["point"])
@@ -194,24 +200,61 @@ def fissures(d, f, mesh, seed):
                 coords.append(pts[a].lerp(pts[a + 1], pos - a))
                 widths.append(weight * width * (1 - k / (len(pts) - 1)) ** 0.64 * rng.uniform(0.48, 1.31))
             mesh.tube(coords, [w * 1.55 for w in widths], 2, flat=True)
-            mesh.tube([p + UP * 0.008 for p in coords], [w * power for w in widths], i % 2, flat=True)
+            mesh.tube(
+                [p + UP * 0.008 for p in coords],
+                [w * power for w in widths],
+                i % 2,
+                flat=True,
+            )
 
 
-def ribbon(d, f, mesh, history):
+def ribbon(d, f, mesh, history, guard=None):
     """Build a tapered sweep from subframes of a world-space socket path."""
     life = d.get("length", 6)
     width = d.get("width", 0.32) * interval(d, f)
     rows = []
     edge = []
+    strands = [[] for _ in range(d.get("filaments", 0))]
+    widths = []
     for k in range(3 * life + 1):
         ix = max(0, f - d["f"] - k / 3)
         a = int(ix)
         b = min(len(history) - 1, a + 1)
-        p, v = (history[a][j].lerp(history[b][j], ix - a) for j in (0, 1))
+        if d.get("smoothPath"):
+            u = ix - a
+
+            def cubic(j, a=a, b=b, u=u):
+                left, c0, c1, right = (
+                    history[i][j] for i in (max(0, a - 1), a, b, min(len(history) - 1, b + 1))
+                )
+                return c0.lerp(c1, u * u * (3 - 2 * u)) + 0.5 * u * (1 - u) * (
+                    (1 - u) * (c1 - left) - u * (right - c0)
+                )
+
+            p, v = cubic(0), cubic(1).normalized()
+        else:
+            p, v = (history[a][j].lerp(history[b][j], ix - a) for j in (0, 1))
         w = width * (1 - k / (3 * life)) ** 1.25
+        if d.get("velocity"):
+            step = (history[b][0] - history[a][0]).length
+            if a > 0:
+                step = max(step, (history[a][0] - history[a - 1][0]).length)
+            w *= min(1, step / d["velocity"])
+        if guard:
+            w *= min(guard(p), guard(p + v * w * 0.5), guard(p - v * w * 0.5))
+        widths.append(w)
+        for j, path in enumerate(strands):
+            phase = ix * 1.53 + j * 2.0 + f * 0.32
+            side = v.cross(history[b][0] - history[max(0, a - 1)][0]).normalized()
+            path.append(p + v * w * (1.21 + j * 0.21 + 0.12 * sin(phase)) + side * w * 0.12 * cos(phase))
         rows.append([p + v * w, p + v * w * 0.62, p - v * w * 0.35, p - v * w])
         edge.append(p + v * w)
     mesh.rows(rows, [0, 1, 2])
+    for j, path in enumerate(strands):
+        mesh.tube(path, [v * (0.052 - 0.006 * j) for v in widths], j % 2)
+    if d.get("velocity"):
+        mesh.tube(edge, [v * 0.08 for v in widths], 0)
+        return
     mesh.tube(edge, [width * 0.08 * (1 - i / (len(edge) - 1)) for i in range(len(edge))], 0)
 
 
@@ -301,7 +344,9 @@ def water(d, f, mesh, arrivals, seed):
                     tangent = (outward * reach + UP * (1 - 2 * flight) * 4 * lift).normalized()
                     size = a * rng.uniform(0.024, 0.087)
                     mesh.tube(
-                        [p - tangent * size * 3.2, p, p + tangent * size * 2.8], [0, size, 0], 4 if k else 3
+                        [p - tangent * size * 3.2, p, p + tangent * size * 2.8],
+                        [0, size, 0],
+                        4 if k else 3,
                     )
         mesh.rows(rows, [0, 1, 2, 3, 4, 2, 1, 0, 3])
         mesh.tube(foam, [max(0, (p.y - start.y) * 0.88) for p in foam], 3)
@@ -341,8 +386,15 @@ PALETTES = {
     "arcs": [("9BF8FF", 7.1), ("018BFF", 4.7)],
     "fissures": [("00ACFF", 2.4), ("64FCFF", 3.4), ("0B0C25", 0)],
     "ribbon": [("C6FFFF", 4.8), ("0098FF", 2.8), ("113C9B", 1.1)],
-    "wake": [("12386C", 0.34), ("046C9D", 0.52), ("16B6EA", 0.85), ("7AE4FF", 1.45), ("DDFFFF", 1.95)],
+    "wake": [
+        ("12386C", 0.34),
+        ("046C9D", 0.52),
+        ("16B6EA", 0.85),
+        ("7AE4FF", 1.45),
+        ("DDFFFF", 1.95),
+    ],
 }
+PALETTES["blade"] = PALETTES["ribbon"]
 PALETTES["splash"] = PALETTES["wake"]
 
 
@@ -364,7 +416,17 @@ def sampler(d, take, tracks, samples):
         ):
             raise ValueError(f"{name}: gain keys need increasing frames and nonnegative values.")
     if any(
-        d.get(k, 1) <= 0 for k in ("count", "width", "height", "length", "life", "grow", "hold", "radius")
+        d.get(k, 1) <= 0
+        for k in (
+            "count",
+            "width",
+            "height",
+            "length",
+            "life",
+            "grow",
+            "hold",
+            "radius",
+        )
     ):
         raise ValueError(f"{name}: dimensions, counts and durations must be positive.")
     if "track" in d and d["track"] not in tracks:
@@ -388,10 +450,28 @@ def sampler(d, take, tracks, samples):
         if anchor(d, take) and anchor(d, take) not in bpy.data.objects:
             raise ValueError(f"{name}: missing anchor {anchor(d, take)}.")
     history = []
+    if kind == "blade":
+        from blades import study
+
+        edge_at = study(d, take, samples)
+        if (
+            type(d.get("filaments", 0)) is not int
+            or not 0 <= d.get("filaments", 0) <= 6
+            or d.get("velocity", 0.37) <= 0
+        ):
+            raise ValueError("Invalid blade filaments or speed gate.")
     if kind == "ribbon":
+        if (
+            type(d.get("filaments", 0)) is not int
+            or not 0 <= d.get("filaments", 0) <= 6
+            or d.get("velocity", 1) <= 0
+        ):
+            raise ValueError(f"{name}: use 0..6 filaments and a positive velocity threshold.")
         actor = d.get("actor", take["actors"][0]["id"])
         part, off = reference(take["rig"])["sockets"][d["socket"]]
-        axis = Vector(d.get("axis", [1, 0, 0])).normalized()
+        reduced = take["rig"] == "R6"
+        axis = Vector(d.get("r6axis" if reduced else "axis", d.get("axis", [1, 0, 0]))).normalized()
+        off = d.get("r6offset" if reduced else "offset", d.get("offset", off))
         if axis.length < 0.99:
             raise ValueError(f"{name}: set a nonzero ribbon axis.")
         for sample in samples[d["f"] : d["end"] + 1]:
@@ -408,8 +488,17 @@ def sampler(d, take, tracks, samples):
             arcs(d, f, mesh, tracks, seed, eye_mask(d, take, samples[f], f, tracks))
         elif kind == "fissures":
             fissures(d, f, mesh, seed)
-        elif kind == "ribbon":
-            ribbon(d, f, mesh, history)
+        elif kind in ("ribbon", "blade"):
+            guard = None
+            if d.get("protect"):
+                gaze = socket_position(take["rig"], samples[f], d["protect"], "Gaze")
+                guard = eye_guard(samples[f], gaze, d.get("margin", 0.47))
+            if kind == "blade":
+                from blades import sweep
+
+                sweep(d, f, mesh, edge_at, interval(d, f), guard)
+            else:
+                ribbon(d, f, mesh, history, guard)
         else:
             water(d, f, mesh, times, seed)
         return mesh
@@ -438,6 +527,10 @@ def build_layers(take, tracks, samples, collection, material, obj):
             raise ValueError(f"{name}: expected {len(PALETTES[kind])} color-strength pairs.")
         for color, glow in palette:
             mesh.materials.append(material(color, glow))
+        if kind == "blade":
+            from blades import shade
+
+            shade(mesh, base)
         mesh.polygons.foreach_set("material_index", base.slots)
         mesh.update()
         ob = obj("Pass · " + name, mesh, group)
@@ -448,8 +541,16 @@ def build_layers(take, tracks, samples, collection, material, obj):
             c.target = bpy.data.objects[anchor(d, take)]
         elif kind == "fissures" and "socket" in d:
             p = socket_position(
-                take["rig"], samples[first], d.get("actor", take["actors"][0]["id"]), d["socket"]
+                take["rig"],
+                samples[first],
+                d.get("actor", take["actors"][0]["id"]),
+                d["socket"],
             )
+            if "offset" in d:
+                part, _ = reference(take["rig"])["sockets"][d["socket"]]
+                owner = d.get("actor", take["actors"][0]["id"])
+                off = d.get("r6offset", d["offset"]) if take["rig"] == "R6" else d["offset"]
+                p = samples[first]["actors"][owner]["body"][part] @ Vector(off)
             p.y = d.get("floor", 0.019)
             ob.location = B @ p
         elif kind in ("arcs", "fissures"):
@@ -474,7 +575,7 @@ def build_layers(take, tracks, samples, collection, material, obj):
             keys.keyframe_insert("eval_time", frame=f + 1)
 
 
-def inspect_layers(take):
+def inspect_layers(take, samples):
     """Check independently saved timing, topology, render state and live constraints."""
     layers = {c["layer_id"]: c for c in bpy.data.collections if "layer_id" in c}
     if set(layers) != {d["id"] for d in take.get("layers", [])}:
@@ -513,6 +614,16 @@ def inspect_layers(take):
                     > 0.00025
                 ):
                     raise ValueError(f"{ob.name}: detached anchor on {f}.")
+                if d["kind"] == "blade":
+                    from blades import definition
+
+                    spec = definition(d, take)
+                    limb = samples[f]["actors"][spec["actor"]]["body"][spec["part"]]
+                    for j, name in ((0, "near"), (4, "far")):
+                        point = ob.matrix_world @ key.data[j].co
+                        expected = B @ limb @ Vector(spec[name])
+                        if (point - expected).length > 0.00025:
+                            raise ValueError(f"{ob.name}: detached {name} edge on {f}.")
                 if not math.isfinite(key.data[0].co.length):
                     raise ValueError(f"{ob.name}: invalid mesh on {f}.")
 

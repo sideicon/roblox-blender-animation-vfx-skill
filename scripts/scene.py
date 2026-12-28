@@ -45,6 +45,24 @@ def material(c, glow, surface=None):
         bsdf.inputs["Emission Strength"].default_value = glow
         if surface in ("plasma", "flare", "flow"):
             plasma(m, glow, rgb, surface)
+        if surface == "echo":
+            # Transparent center with bright grazing faces. Keep the live character readable even in a retreat.
+            tree = m.node_tree
+            edge = tree.nodes.new("ShaderNodeLayerWeight")
+            color = tree.nodes.new("ShaderNodeEmission")
+            color.inputs["Color"].default_value = m.diffuse_color
+            color.inputs["Strength"].default_value = glow
+            alpha = tree.nodes.new("ShaderNodeMath")
+            alpha.operation = "MULTIPLY_ADD"
+            alpha.inputs[1].default_value = 0.46
+            alpha.inputs[2].default_value = 0.042
+            mix = tree.nodes.new("ShaderNodeMixShader")
+            clear = tree.nodes.new("ShaderNodeBsdfTransparent")
+            tree.links.new(edge.outputs["Facing"], alpha.inputs[0])
+            tree.links.new(alpha.outputs[0], mix.inputs[0])
+            tree.links.new(clear.outputs[0], mix.inputs[1])
+            tree.links.new(color.outputs[0], mix.inputs[2])
+            tree.links.new(mix.outputs[0], tree.nodes.get("Material Output").inputs["Surface"])
     return m
 
 
@@ -173,6 +191,8 @@ def rig(actor, parts, samples):
             d.get("glow", 0),
             d.get("bevel", 0.025),
         )
+        ob["prop_name"] = d["name"]
+        ob["role"] = d.get("role", "outfit")
         bind(ob, arm, d["part"], centers[d["part"]] @ matrix(d["cf"]))
     for bone in arm.pose.bones:
         rest = bone.bone.matrix_local.to_3x3()
@@ -221,7 +241,14 @@ def effects(tracks, parts, arms, samples, flow=False):
         surface = t.get("surface")
         if flow and surface == "plasma":
             surface = "flow"
-        ob = solid(t["name"], groups[label], t["color"], shape=t["shape"], glow=t["glow"], surface=surface)
+        ob = solid(
+            t["name"],
+            groups[label],
+            t["color"],
+            shape=t["shape"],
+            glow=t["glow"],
+            surface=surface,
+        )
         if t.get("follow"):
             bind(ob, arms[t["owner"]], t["follow"], centers[t["follow"]])
         if t.get("pair"):
@@ -265,9 +292,27 @@ def lights(take, samples):
     for d in take.get(
         "lights",
         [
-            {"name": "Key", "at": [4, 9, -6], "power": 1300, "size": 5, "color": "FFDDC1"},
-            {"name": "Fill", "at": [-5, 4, -4], "power": 440, "size": 6, "color": "AACCFF"},
-            {"name": "Rim", "at": [-1, 6, 5], "power": 1800, "size": 4, "color": "60C6FF"},
+            {
+                "name": "Key",
+                "at": [4, 9, -6],
+                "power": 1300,
+                "size": 5,
+                "color": "FFDDC1",
+            },
+            {
+                "name": "Fill",
+                "at": [-5, 4, -4],
+                "power": 440,
+                "size": 6,
+                "color": "AACCFF",
+            },
+            {
+                "name": "Rim",
+                "at": [-1, 6, 5],
+                "power": 1800,
+                "size": 4,
+                "color": "60C6FF",
+            },
         ],
     ):
         data = bpy.data.lights.new(d["name"], "AREA")
@@ -275,6 +320,8 @@ def lights(take, samples):
         lamp = obj(d["name"], data, group)
         lamp.matrix_world = B @ aim(d["at"], d.get("target", [0, 2.5, 0]))
     for i, d in enumerate(take.get("fx", [])):
+        if d.get("minTier", 1) > take.get("detail", {}).get("vfx", 3):
+            continue
         if d["kind"] not in ("charge", "burst") or not d.get("light"):
             continue
         name = f"Spill {i + 1}"
@@ -420,4 +467,28 @@ def setup(take, parts, samples, tracks, cues, out):
             area.spaces.active.shading.color_type = "MATERIAL"
     scene.frame_set(1)
     bpy.context.preferences.filepaths.save_version = 0
-    bpy.ops.wm.save_as_mainfile(filepath=str(out / "animation.blend"), relative_remap=False, compress=True)
+    # A Sound and its sequencer strip each keep a path. Establish the final project
+    # location before making both relative, including the appended mesh references.
+    import shutil
+
+    rig_dir = out / "rig"
+    rig_dir.mkdir(exist_ok=True)
+    rig_path = rig_dir / (take["rig"] + ".blend")
+    shutil.copyfile(RIG_DIR / rig_path.name, rig_path)
+    for pool in (
+        bpy.data.meshes,
+        bpy.data.armatures,
+        bpy.data.materials,
+        bpy.data.objects,
+    ):
+        for ob in pool:
+            ref = ob.library_weak_reference
+            if ref and ref.filepath.endswith(rig_path.name):
+                ref.filepath = str(rig_path)
+    filename = str(out / "animation.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=filename, relative_remap=False, compress=False)
+    bpy.ops.file.make_paths_relative()
+    for p in bpy.utils.blend_paths(absolute=False):
+        if p and not p.startswith("//"):
+            raise ValueError("Unexpected external Blender dependency. Inspect the scene before sharing.")
+    bpy.ops.wm.save_as_mainfile(filepath=filename, relative_remap=False, compress=True)

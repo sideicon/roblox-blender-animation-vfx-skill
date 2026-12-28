@@ -37,7 +37,10 @@ def studio_check(root, take, samples, parts):
     data = json.loads(
         "".join(chunks[k].findtext("Properties/string[@name='Value']") for k in sorted(chunks))
     )
-    require(data["rig"] == take["rig"] and data["fps"] == take["fps"], "Studio rig or frame rate differs")
+    require(
+        data["rig"] == take["rig"] and data["fps"] == take["fps"],
+        "Studio rig or frame rate differs",
+    )
     require(len(data["frames"]) == len(samples), "Studio sample count differs")
     for i, (frame, expected) in enumerate(zip(data["frames"], samples)):
         require(frame["cam"] == cf(expected["cam"]), f"Studio camera disagrees on frame {i}")
@@ -48,16 +51,26 @@ def studio_check(root, take, samples, parts):
                 and obj["pose"] == {k: cf(v) for k, v in actor["pose"].items()},
                 f"Studio actor {name} disagrees on frame {i}",
             )
+    from blades import definition
+
+    blades = [definition(d, take) for d in take.get("layers", []) if d["kind"] == "blade"]
+    require(data.get("blades", []) == blades, "Studio blade endpoints or timing differ")
     for track in data["fx"]:
         require(
-            0 <= track["start"] and track["start"] + len(track["keys"]) <= len(samples), "FX beyond take"
+            0 <= track["start"] and track["start"] + len(track["keys"]) <= len(samples),
+            "FX beyond take",
         )
     sequences = named(folders["Sequences"], "KeyframeSequence")
     require(set(sequences) == set(samples[0]["actors"]), "Native actor mismatch")
     for name, seq in sequences.items():
         keys = named(seq, "Keyframe")
-        require(len(keys) == len(samples), f"Native frame count mismatch for {name}")
-        for i in range(len(samples)):
+        count = len(samples) + int(take.get("loop", False))
+        require(len(keys) == count, f"Native frame count mismatch for {name}")
+        require(
+            seq.findtext("Properties/bool[@name='Loop']") == ("true" if take.get("loop") else "false"),
+            "Loop flag mismatch",
+        )
+        for i in range(count):
             k = keys[f"F{i:05d}"]
             time = float(k.findtext("Properties/float[@name='Time']"))
             require(abs(time - i / take["fps"]) < 1e-6, "Native timestamp error")
@@ -67,7 +80,10 @@ def studio_check(root, take, samples, parts):
                 nodes[child] = named(nodes[part["parent"]], "Pose")[child]
             for mark in take.get("marks", []):
                 if mark["f"] == i:
-                    require(mark["name"] in named(k, "KeyframeMarker"), "Missing native marker")
+                    require(
+                        mark["name"] in named(k, "KeyframeMarker"),
+                        "Missing native marker",
+                    )
     return data
 
 
@@ -88,13 +104,37 @@ def main():
         data = studio_check(root, take, samples, parts)
     bpy.ops.wm.open_mainfile(filepath=str(root / "animation.blend"), use_scripts=False)
     scene = bpy.context.scene
-    require(scene.frame_end == len(samples) and scene.frame_start == 1, "Blender frame range mismatch")
     require(
-        abs(scene.render.fps / scene.render.fps_base - take["fps"]) < 1e-4, "Blender frame rate mismatch"
+        scene.frame_end == len(samples) and scene.frame_start == 1,
+        "Blender frame range mismatch",
+    )
+    require(
+        abs(scene.render.fps / scene.render.fps_base - take["fps"]) < 1e-4,
+        "Blender frame rate mismatch",
     )
     from layers import inspect_layers
 
-    validate_layers = inspect_layers(take)
+    validate_layers = inspect_layers(take, samples)
+    if (root / "replay.json").is_file() or "expectedContacts" in take:
+        from contact import report
+        from replay import collect
+
+        measured = report(take, parts, samples)
+        require(
+            not measured.get("unexpected") and not measured.get("missing"),
+            "Contact window drift",
+        )
+        expected = collect(take, parts, samples, data["fx"], measured)
+        previous = json.loads((root / "contacts.json").read_text(encoding="utf-8"))
+        # The first replay format predates the near-lens warning.
+        if "nearCamera" not in previous:
+            measured.pop("nearCamera", None)
+        require(previous == measured, "Stale contact report")
+        require(
+            json.loads((root / "replay.json").read_text(encoding="utf-8"))
+            == json.loads(json.dumps(expected)),
+            "Stale replay data",
+        )
     worst = 0.0
     for i, frame in enumerate(samples):
         scene.frame_set(i + 1)
@@ -114,7 +154,10 @@ def main():
             ob = bpy.data.objects[track["name"]]
             k = i - track["start"]
             live = 0 <= k < len(track["keys"])
-            require(live == (max(ob.scale) > 0.0001), f"Visibility mismatch at {i}: {ob.name}")
+            require(
+                live == (max(ob.scale) > 0.0001),
+                f"Visibility mismatch at {i}: {ob.name}",
+            )
             if live:
                 mat = matrix(track["keys"][k][0])
                 if "follow" in track:
@@ -126,8 +169,14 @@ def main():
     if take.get("sfx"):
         strips = scene.sequence_editor.strips
         with wave.open(str(root / "audio" / "mix.wav"), "rb") as audio:
-            require(audio.getframerate() == 48000 and audio.getnchannels() == 2, "Unexpected audio format")
-            require(audio.getnframes() == round(len(samples) * 48000 / take["fps"]), "Mix length mismatch")
+            require(
+                audio.getframerate() == 48000 and audio.getnchannels() == 2,
+                "Unexpected audio format",
+            )
+            require(
+                audio.getnframes() == round(len(samples) * 48000 / take["fps"]),
+                "Mix length mismatch",
+            )
         for cue in take["sfx"]:
             strip = strips[cue["name"]]
             require(

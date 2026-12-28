@@ -34,6 +34,7 @@ def eye_guard(frame, target, margin=0.63):
 
 
 def beam(e, index, take, kind, samples, tracks):
+    showcase = take.get("detail", {}).get("vfx") == 4
     owner = e.get("actor", take["actors"][0]["id"])
     rng = random.Random(take.get("seed", 25) + index)
     first, fire, hit, boost, stop, last = [e[k] for k in ("f", "fire", "hit", "boost", "stop", "end")]
@@ -52,7 +53,18 @@ def beam(e, index, take, kind, samples, tracks):
     cache = {}
     prefix = f"{index + 1:02}.beam."
 
-    def add(name, m, d, c, glow=0, shape="box", attach=None, light=0, pair=False, scene=False):
+    def add(
+        name,
+        m,
+        d,
+        c,
+        glow=0,
+        shape="box",
+        attach=None,
+        light=0,
+        pair=False,
+        scene=False,
+    ):
         if name not in cache:
             item = {
                 "name": prefix + name,
@@ -126,7 +138,12 @@ def beam(e, index, take, kind, samples, tracks):
                     )
     # Stable seeds keep sparks on trajectories as the source and camera move.
     specks = [
-        (rng.random() * 2 * pi, rng.uniform(0.65, 1.65), rng.random(), rng.uniform(-0.38, 0.45))
+        (
+            rng.random() * 2 * pi,
+            rng.uniform(0.65, 1.65),
+            rng.random(),
+            rng.uniform(-0.38, 0.45),
+        )
         for k in range(24)
     ]
     chips = [
@@ -230,6 +247,27 @@ def beam(e, index, take, kind, samples, tracks):
             if e.get("guardEyes"):
                 part, off = sockets["Gaze"]
                 guard = eye_guard(samples[f], samples[f]["actors"][owner]["body"][part] @ Vector(off))
+            if showcase:
+                # Mechanical iris behind the energy, opening during load, contracting at release.
+                power = smooth(warm * 2.7) * (1 - smooth((warm - 0.89) / 0.11))
+                if "focus" in e:
+                    lo, hi = e["focus"]
+                    power *= smooth(max(lo - f, f - hi) / 4)
+                for j in range(16):
+                    az = j * 22.5 + spin * 0.26
+                    radial = 1.34 + 0.29 * cos(warm * 9 + pi * (j % 2))
+                    blade = frame @ rot((0, 0, az)) @ tr((radial * scale, 0, -0.26)) @ rot((0, 0, 31))
+                    pos = blade.translation
+                    w = power * scale * (guard(pos) if guard else 1)
+                    add(
+                        f"iris{j}",
+                        blade,
+                        [w * (0.4 if j % 2 else 0.86), w * 0.064, w * 0.029],
+                        accent if j % 4 == 0 else core,
+                        3.8,
+                        "needle",
+                        pair=True,
+                    )
             for i, (angle, speed, phase, depth) in enumerate(specks):
                 u = (phase + (f - first) * speed * 0.049) % 1
                 d = rad(angle + warm * 4.87 + u * 0.53, depth)
@@ -280,6 +318,47 @@ def beam(e, index, take, kind, samples, tracks):
         m = aim(mid, tip)
         r = scale * (1.09 + 0.56 * flare + 0.17 * sin(f * 0.84) ** 2 + 0.62 * boostPower) * envelope
         ray("core", center, tip, r, "06C7FD", 4.75, "shaft", light=45)
+        if showcase:
+            # Advected filaments share a phase along the entire beam, so no disconnected links.
+            basis = m.to_3x3()
+            for j in range(2):
+                prev = center
+                for i in range(1, 21):
+                    h = i / 20
+                    phase = h * 10.7 - (f - fire) * 0.46 + j * pi
+                    jitter = sin(i * 2.51 - f * 0.79 + j * 24) * 0.17
+                    offset = (
+                        (basis @ rad(phase + jitter)) * r * (0.96 + 0.39 * cos(12 * h - f * 0.31) + jitter)
+                    )
+                    point = center.lerp(tip, h) + offset * (sin(pi * h) ** 0.43)
+                    ray(
+                        f"filament{j}.{i}",
+                        prev,
+                        point,
+                        scale * envelope * (0.033 + 0.037 * (1 + jitter) * sin(pi * h)),
+                        "65F7FF" if not j else "BC93FF",
+                        4.4,
+                    )
+                    prev = point
+            # Leading compression ring and a second faster pressure front on the surge.
+            burst = smooth((f - boost + 1) / 10)
+            pulse = center.lerp(tip, burst if f >= boost else 1)
+            wavefront = aim(pulse, pulse + direction)
+            width = (
+                smooth((f - fire) / 3) * (1 - smooth((f - hit) / 7))
+                if f < boost
+                else smooth((f - boost) / 3) * (1 - smooth((f - boost - 9) / 6))
+            )
+            for j in range(3):
+                dia = r * (2.8 + j * 1.25) * width
+                add(
+                    f"bow{j}",
+                    wavefront @ tr((0, 0, j * 0.55)) @ rot((0, 0, spin * 2 + j * 120)),
+                    [dia, dia, 0.53 * width * scale],
+                    core if j == 1 else main,
+                    3.5,
+                    "arc",
+                )
         if f < hit:
             add("leader", tr(tip), r * 1.83, "06C7FD", 5, "ball", light=94)
         for i in range(3):
@@ -334,7 +413,12 @@ def beam(e, index, take, kind, samples, tracks):
             for i in range(3):
                 a = axis @ tr((0, 0, -0.26 - i * 0.3 - t * 1.8)) @ rot((0, 0, i * 132 + t * 77))
                 add(
-                    f"wake{pulse}.{i}", a, (1.5 + 8 * t**0.67) * scale, core if i == 1 else main, 3.3, "arc"
+                    f"wake{pulse}.{i}",
+                    a,
+                    (1.5 + 8 * t**0.67) * scale,
+                    core if i == 1 else main,
+                    3.3,
+                    "arc",
                 )
             for j, (d, speed, sz) in enumerate(chips[:23]):
                 p = axis @ (d * (0.7 + t * (2.6 + speed)))
@@ -367,7 +451,15 @@ def beam(e, index, take, kind, samples, tracks):
                 p.y += t * (3 + sz * 5) - 6.6 * t * t
                 p.y = max(-5.3, p.y)
                 a = gate @ tr(p) @ rot((t * 107 * speed, t * 142 * sz, 24 * i + t * 93 * speed))
-                add(f"seal.{i}", a, [0.79, 1.25, 1.12], "281F40", 0.24, "box", scene=True)
+                add(
+                    f"seal.{i}",
+                    a,
+                    [0.79, 1.25, 1.12],
+                    "281F40",
+                    0.24,
+                    "box",
+                    scene=True,
+                )
                 add(
                     f"rune.{i}",
                     a @ tr((0.07, 0, -0.59)),
@@ -406,6 +498,30 @@ def beam(e, index, take, kind, samples, tracks):
         wave = math.exp(-(((f - hit - 5) / 6.5) ** 2)) + 1.2 * math.exp(-(((f - boost - 5) / 6.6) ** 2))
         size = (1.67 + wave * 4.1 + 0.3 * sin(f * 0.81)) * fade * scale
         add("impact", tr(goal), size, "06C7FD", 5.1, "ball", light=48)
+        if take.get("detail", {}).get("vfx") == 4:
+            for j in range(5):
+                w = ((f - hit) * 0.043 + j * 0.2) % 1
+                r = (1.15 + 2.7 * w) * size
+                m = tr(goal) @ rot((j * 71 + 13 * f, 25 * j, 420 * w))
+                add(
+                    f"crown{j}",
+                    m,
+                    [r, 0.67 * r, r * 0.2],
+                    accent if j % 3 == 1 else core,
+                    2.3,
+                    "arc",
+                )
+            for j in range(30):
+                w = ((f - hit) * 0.039 + j * 0.37) % 1
+                m = tr(goal) @ rot((37 * j, 85 * j + 55 * w, 30 * j)) @ tr(((0.5 + 2.8 * w) * size, 0, 0))
+                add(
+                    f"shear{j}",
+                    m,
+                    [0.39 * size * (1 - w), 0.02 * size, 0.023 * size],
+                    accent if j % 2 else core,
+                    3,
+                    "needle",
+                )
         for j, (d, speed, sz) in enumerate(chips):
             unit = impactBasis @ d
             point = goal + unit * (0.6 + speed * min(1.8, dt) * 6.9)
@@ -480,5 +596,19 @@ def beam(e, index, take, kind, samples, tracks):
             start = hit + j % 11
             for f in range(start, len(samples)):
                 t = (f - start) / (len(samples) - start)
-                p = Vector((d.x * 7 + sin(f * 0.14 + j), 0.4 + sz * 8 + t * 1.75, d.z * 4.4 + 2 * t))
-                ray(f"ash.{j}", p, p + Vector((0.02, 0.1, 0.085)) * speed, 0.044 * sz, accent, 3.7, "dart")
+                p = Vector(
+                    (
+                        d.x * 7 + sin(f * 0.14 + j),
+                        0.4 + sz * 8 + t * 1.75,
+                        d.z * 4.4 + 2 * t,
+                    )
+                )
+                ray(
+                    f"ash.{j}",
+                    p,
+                    p + Vector((0.02, 0.1, 0.085)) * speed,
+                    0.044 * sz,
+                    accent,
+                    3.7,
+                    "dart",
+                )

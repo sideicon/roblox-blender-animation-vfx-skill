@@ -25,16 +25,16 @@ A short punch can use these two entries alongside its charge and burst. Change t
 
 ```json
 [
-  {"id":"Coil","kind":"arcs","actor":"Kite","socket":"RightGrip","protect":"Kite","f":10,"end":26,"radius":1.07,"count":4,"gain":[[10,0],[22,1],[26,0.2]]},
-  {"id":"Sweep","kind":"ribbon","actor":"Kite","socket":"RightPalm","axis":[1,0,0],"f":20,"end":33,"length":6,"width":0.35,"gain":[[20,0],[23,1],[27,0.84],[33,0]]}
+  {"id":"Coil","kind":"arcs","actor":"Lead","socket":"RightGrip","protect":"Lead","f":10,"end":26,"radius":1.07,"count":4,"gain":[[10,0],[22,1],[26,0.2]]},
+  {"id":"Sweep","kind":"ribbon","actor":"Lead","socket":"RightPalm","axis":[1,0,0],"f":20,"end":33,"length":6,"width":0.35,"gain":[[20,0],[23,1],[27,0.84],[33,0]]}
 ]
 ```
 
-For a beam crossing water, start with the following entries. In [Tidebreak](tidebreak.md), the top of the sea box is at Y = −1.27. Its moving front reaches the target at index 110. A second splash can have a different radius and a longer fall.
+For a beam crossing water, start with the following entries. In this [beam setup](beam.md), the top of the sea box is at Y = −1.27. Its moving front reaches the target at index 110. A second splash can have a different radius and a longer fall.
 
 ```json
 [
-  {"id":"Gather","kind":"arcs","track":"01.beam.heart","protect":"Reef","f":30,"end":53,"radius":1.32},
+  {"id":"Gather","kind":"arcs","track":"01.beam.heart","protect":"Lead","f":30,"end":53,"radius":1.32},
   {"id":"Ground","kind":"fissures","point":[0,0.021,0],"f":69,"end":179,"grow":17,"gain":[[69,0.1],[84,1.4],[174,0]]},
   {"id":"Wake","kind":"wake","track":"01.beam.core","point":[0,-1.27,-5.3],"to":[0,-1.27,-31],"f":84,"end":141,"height":2.31,"radius":4.6,"life":28},
   {"id":"Crown","kind":"splash","point":[0,-1.27,-32],"f":110,"end":148,"height":5.2,"radius":9.6,"life":38}

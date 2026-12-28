@@ -12,15 +12,20 @@ def action_lines(take, samples, group, solid, key_transform):
     rng = random.Random(take.get("seed", 429))
     aspect = take["size"][0] / take["size"][1]
     for shot, (start, end) in enumerate(take.get("speedlines", [])):
-        for j in range(43):
-            angle = 2 * pi * (j + 0.4 * rng.random()) / 43
+        count = take.get("lineCount", 43)
+        for j in range(count):
+            angle = 2 * pi * (j + 0.4 * rng.random()) / count
             length = rng.uniform(0.16, 0.97)
             width = rng.uniform(0.0029, 0.019)
             phase = rng.random()
             direction = Vector((cos(angle), sin(angle), 0))
             distance = min(aspect / max(0.001, abs(direction.x)), 1 / max(0.001, abs(direction.y)))
             ob = solid(
-                f"Streak.{shot}.{j}", group, "9AF9FF" if j % 3 else "F4F8FF", shape="needle", glow=2.3
+                f"Streak.{shot}.{j}",
+                group,
+                "9AF9FF" if j % 3 else "F4F8FF",
+                shape="needle",
+                glow=2.3,
             )
             for f in [start, end + 2]:
                 ob.scale = (0, 0, 0)
@@ -42,7 +47,15 @@ def impact_ink(tree, source, frames, rgb):
     if not frames:
         return source
     ramp = color_ramp(
-        tree, [(0, "06092A"), (0.10, "0C1238"), (0.17, "006BD6"), (0.24, "59F6FF"), (0.62, "FCFFFF")], rgb
+        tree,
+        [
+            (0, "06092A"),
+            (0.10, "0C1238"),
+            (0.17, "006BD6"),
+            (0.24, "59F6FF"),
+            (0.62, "FCFFFF"),
+        ],
+        rgb,
     )
     mix = tree.nodes.new("CompositorNodeMixRGB")
     mix.blend_type = "MIX"

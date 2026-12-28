@@ -19,6 +19,8 @@ local character = user.Character or user.CharacterAdded:Wait()
 character:WaitForChild("HumanoidRootPart")
 local stop = clip.PlayMove(character, {
     actor = {{ACTOR}},
+    quality = "auto",
+    fadeIn = 0.12,
     onMarker = function(name, frame)
         print(name, frame)
     end,
@@ -26,6 +28,16 @@ local stop = clip.PlayMove(character, {
 -- Call stop() to cancel early.
 -- For a cinematic, use local stop = clip.PlayCutscene() instead.
 ```
+
+## Quality and switching
+
+Use `quality = "mobile"`, `"balanced"`, `"full"` or `"auto"` on either playback method. For a settings menu, omit the call-specific quality and run `clip.SetQuality("mobile")` locally. This applies to current and future calls without their own override. Use `clip.SetQuality(nil)` to clear the preference. A mobile or balanced export caps the available effects. Auto adjusts for update rate and move distance. Inspect the adjacent `../budget.json` to see the expected active effect counts.
+
+For an existing TextButton, call `local unbind = clip.BindQualityButton(button)` once in your local menu. Activating the button cycles through Auto and the available fixed profiles. Omit `quality` in the move call so the menu takes effect. Use `unbind()` to disconnect and restore the original label before removing the menu.
+
+An idle, guard, walk or run marked as a loop repeats by default as a move. Call `stop()` or pass `loop = false` for a single cycle. Cutscenes play once unless `loop = true`. `fadeIn` is the blend time in seconds when handing a rig to the next move. Use zero for frame-accurate starts. Extras marked `moveProp` follow the hand or another named joint. Pass `props = false` to keep an existing weapon instead.
+
+For a `blade` layer the player uses two local attachments on the animated limb and a native Trail. The attachments span the authored cutting edge. Inspect the first contact and the fastest turn on the actual avatar. Move playback with `props = false` skips these added attachments too. For a different weapon, match its endpoints in the take and rebuild. A shield ring moves with the guard while released sparks continue away from the contact point. The adjacent `contacts.json` is an offline review file. It has no role in gameplay damage.
 
 A move animates the chosen character on the client without taking the camera. It expects a standard {{RIG}} hierarchy with Motor6D or kinematic AnimationConstraint joints. Custom avatar proportions can shift contacts. Test a matching dummy and the actual avatar. Keep game rules, movement, replication and damage under your own server logic. A visual marker alone cannot authorize a hit.
 

@@ -10,6 +10,45 @@ for i,v in ipairs(chunks) do strings[i] = v.Value end
 local clip = Http:JSONDecode(table.concat(strings))
 local Player = {Duration = #clip.frames / clip.fps, Rig = clip.rig}
 local active = {}
+local levels = {mobile=1, balanced=2, full=3, auto=3}
+local preference
+local buttons=setmetatable({}, {__mode="k"})
+local function selected()
+    local mode=preference or clip.profile or "full"
+    if mode~="auto" and levels[mode]>(levels[clip.profile] or 3) then return clip.profile end
+    return mode
+end
+local function label(button)
+    button.Text="FX  /  "..string.upper(selected())
+end
+function Player.SetQuality(mode)
+    assert(mode==nil or levels[mode], "Use mobile, balanced, full or auto")
+    preference=mode
+    for button in pairs(buttons) do label(button) end
+end
+-- Optional binding for an existing local TextButton. Create no UI without a request.
+function Player.BindQualityButton(button)
+    assert(button:IsA("TextButton") and not buttons[button],"Pass an unbound TextButton")
+    local old=button.Text
+    local choices={"auto"}
+    for _,mode in ipairs({"mobile","balanced","full"}) do
+        if levels[mode]<=(levels[clip.profile] or 3) then table.insert(choices,mode) end
+    end
+    buttons[button]=true
+    label(button)
+    local connection=button.Activated:Connect(function()
+        local current=table.find(choices,selected()) or 0
+        Player.SetQuality(choices[current%#choices+1])
+    end)
+    local bound=true
+    return function()
+        if not bound then return end
+        bound=false
+        connection:Disconnect()
+        buttons[button]=nil
+        button.Text=old
+    end
+end
 local function cf(t) return CFrame.new(table.unpack(t)) end
 local function vec(t) return Vector3.new(t[1],t[2],t[3]) end
 local function blend(a,b,t)
@@ -32,11 +71,12 @@ local function part(parent, name, d, color)
 end
 
 -- Model open arcs, helical windings and closed hoops with local neon segments.
-local function curve(holder,d)
+local function curve(holder,d,quality)
     if d.shape~="arc" and d.shape~="hoop" and d.shape~="spiral" then return end
     local lines={}
     local helix=d.shape=="spiral"
-    local steps=helix and 31 or (d.shape=="hoop" and 28 or 16)
+    local counts=helix and {14,22,31} or (d.shape=="hoop" and {12,18,28} or {8,12,16})
+    local steps=counts[quality or 3]
     local angle=math.pi*(helix and 4.25 or (d.shape=="arc" and 1.36 or 2))
     local function at(u)
         return Vector3.new(.5*math.cos(angle*u),.5*math.sin(angle*u),helix and u-.5 or 0)
@@ -114,12 +154,22 @@ end
 local function play(character, options)
     assert(Run:IsClient(), "Use this visual player from a LocalScript")
     options = options or {}
+    assert(options.quality==nil or levels[options.quality],"Unknown quality")
+    local limit=levels[clip.profile] or 3
     local move = character ~= nil
+    local looping=options.loop==true or (options.loop==nil and move and clip.loop==true)
+    local fade=options.fadeIn or 0
+    assert(type(fade)=="number" and fade>=0,"fadeIn must be nonnegative seconds")
     local owner = options.actor or clip.actors[1].id
     local actor
     for _,a in ipairs(clip.actors) do if a.id==owner then actor=a end end
     assert(actor,"Unknown actor")
     local slot = character or "camera"
+    local previous={}
+    if move and fade>0 then
+        local _,outgoing=rigJoints(character)
+        for name,j in pairs(outgoing) do previous[name]=j.joint.Transform end
+    end
     if active[slot] then active[slot]() end
     local root,joints
     if move then root,joints = rigJoints(character) end
@@ -130,6 +180,7 @@ local function play(character, options)
     holder.Name = clip.name.." (local)"
     holder.Parent = workspace
     local old, bodies, tracks, connections = {}, {}, {}, {}
+    local edges={}
     local grade,bloom
     local stopped = false
     local function stop()
@@ -137,6 +188,11 @@ local function play(character, options)
         stopped = true
         active[slot] = nil
         for _,c in ipairs(connections) do c:Disconnect() end
+        for _,edge in pairs(edges) do
+            edge.trail:Destroy()
+            edge.a:Destroy()
+            edge.b:Destroy()
+        end
         holder:Destroy()
         if grade then grade:Destroy() end
         if bloom then bloom:Destroy() end
@@ -189,49 +245,159 @@ local function play(character, options)
                 end
             end
         end
+        local props={}
+        if move and options.props~=false then
+            for _,d in ipairs(actor.extras) do
+                if d.moveProp then
+                    table.insert(props,{p=part(holder,d.name,d),joint=d.part,offset=cf(d.cf)})
+                end
+            end
+        end
+        -- A real Trail samples both ends on the live limb. Windows share one pair of attachments.
+        for _,d in ipairs(clip.blades or {}) do
+            if not move or (d.actor==owner and options.props~=false) then
+                local id=table.concat({d.actor,d.part,table.concat(d.near,","),table.concat(d.far,","),d.color,d.core},"/")
+                local edge=edges[id]
+                if not edge then
+                    local limb=move and joints[d.part].joint.Part1 or bodies[d.actor].pieces[d.part]
+                    local a,b=Instance.new("Attachment"),Instance.new("Attachment")
+                    local t=Instance.new("Trail")
+                    edge={a=a,b=b,trail=t,limb=limb,windows={}}
+                    edges[id]=edge
+                    a.Name,b.Name="Cutting edge start","Cutting edge tip"
+                    a.Position,b.Position=vec(d.near),vec(d.far)
+                    a.Parent,b.Parent=limb,limb
+                    t.Enabled=false
+                    t.Name="Blade sweep"
+                    t.Attachment0,t.Attachment1=a,b
+                    t.FaceCamera=false
+                    t.LightEmission,t.LightInfluence=1,0
+                    t.Color=ColorSequence.new(Color3.fromHex(d.core),Color3.fromHex(d.color))
+                    t.WidthScale=NumberSequence.new(1,0)
+                    t.Transparency=NumberSequence.new(.23,1)
+                    t.MinLength=.035
+                    t.Parent=holder
+                end
+                table.insert(edge.windows,d)
+            end
+        end
+        local historyParts={}
         for _,d in ipairs(clip.fx) do
             if not move or (d.owner==owner and not d.scenery) then
-                local ob=part(holder,d.name,d)
-                ob.Transparency=1
-                local entry={p=ob,d=d,lines=curve(holder,d)}
-                if d.light then
-                    local light=Instance.new("PointLight")
-                    light.Color=ob.Color
-                    light.Range=6
-                    light.Enabled=false
-                    light.Parent=ob
-                    entry.light=light
+                table.insert(tracks,{d=d})
+                if d.history then
+                    local name=d.history.part
+                    historyParts[name]=math.max(historyParts[name] or 0,d.history.lag+2)
                 end
-                table.insert(tracks,entry)
             end
+        end
+        local function release(entry)
+            if not entry.p then return end
+            entry.p:Destroy()
+            if entry.lines then
+                for _,line in ipairs(entry.lines) do line.p:Destroy() end
+            end
+            entry.p,entry.lines,entry.light=nil,nil,nil
+        end
+        local function allocate(entry,quality)
+            local d=entry.d
+            local ob=part(holder,d.name,d)
+            ob.Transparency=1
+            if quality<3 then ob.CastShadow=false end
+            entry.p=ob
+            entry.lines=curve(holder,d,quality)
+            entry.level=quality
+            if d.light and quality>1 then
+                local light=Instance.new("PointLight")
+                light.Color=ob.Color
+                light.Range=6
+                light.Enabled=false
+                light.Parent=ob
+                entry.light=light
+            end
+        end
+        local dynamic=limit
+        local stamp,last,frames,recovery=0,0,0,0
+        local function budget(seconds)
+            local requested=options.quality or preference or clip.profile or "full"
+            local value=math.min(levels[requested],limit)
+            if requested=="auto" then
+                if seconds>last then frames+=1 end
+                last=seconds
+                local elapsed=seconds-stamp
+                if elapsed>=.28 then
+                    local rate=frames/elapsed
+                    if rate<29 then
+                        dynamic=math.max(1,dynamic-1)
+                        recovery=0
+                    elseif rate>49 then
+                        recovery+=elapsed
+                        if recovery>=1.1 then
+                            dynamic=math.min(limit,dynamic+1)
+                            recovery=0
+                        end
+                    else
+                        recovery=0
+                    end
+                    stamp,frames=seconds,0
+                end
+                value=dynamic
+                if move and workspace.CurrentCamera then
+                    local distance=(root.CFrame.Position-workspace.CurrentCamera.CFrame.Position).Magnitude
+                    if distance>125 then value=1
+                    elseif distance>65 then value=math.min(2,value) end
+                end
+            end
+            return value
         end
         local cues = sounds(holder,move and owner or nil,options.audio)
         local started = os.clock()
         local function sample()
-            local n = (os.clock()-started)*clip.fps
-            local i = math.min(math.floor(n)+1,#clip.frames)
-            local b = clip.frames[math.min(i+1,#clip.frames)]
-            return n,clip.frames[i],b,math.min(1,n-i+1)
+            local seconds=os.clock()-started
+            local total=seconds*clip.fps
+            local cycle=looping and math.floor(total/#clip.frames) or 0
+            local n=total-cycle*#clip.frames
+            local i=math.min(math.floor(n)+1,#clip.frames)
+            local b=clip.frames[i+1] or clip.frames[looping and 1 or #clip.frames]
+            return n,clip.frames[i],b,math.min(1,n-i+1),cycle,seconds
         end
         local function pose()
             if not character.Parent or not root.Parent then stop() return end
-            local _,a,b,u=sample()
+            local _,a,b,u,_,seconds=sample()
             local x,y=a.actors[owner],b.actors[owner]
             local delta=cf(actor.origin):Inverse()*blend(x.root,y.root,u)
             for _,p in ipairs(clip.parts) do
                 local j=joints[p.name]
                 local m=blend(x.pose[p.name],y.pose[p.name],u)
                 if p.parent=="HumanoidRootPart" then m=delta*m end
-                j.joint.Transform=j.basis:Inverse()*m*j.basis
+                local target=j.basis:Inverse()*m*j.basis
+                if seconds<fade then
+                    local alpha=seconds/fade
+                    target=previous[p.name]:Lerp(target,alpha*alpha*(3-2*alpha))
+                end
+                j.joint.Transform=target
             end
         end
         if move then
             pose()
             table.insert(connections, Run.PreSimulation:Connect(safe(pose)))
         end
-        local notified,history = {},{}
+        local notified,history,cycle = {},{},0
         local function draw()
-            local n,a,b,u=sample()
+            local n,a,b,u,now,seconds=sample()
+            if now~=cycle then
+                if options.onMarker then
+                    for i,mark in ipairs(clip.marks) do
+                        if not notified[i] then task.spawn(options.onMarker,mark.name,mark.f) end
+                    end
+                end
+                cycle,notified,history=now,{},{}
+                for _,entry in ipairs(tracks) do entry.base=nil end
+                for _,cue in ipairs(cues) do
+                    cue.sound:Stop()
+                    cue.played=false
+                end
+            end
             if not move then
                 if workspace.CurrentCamera~=camera then stop() return end
                 local v=b.cut and 0 or u
@@ -261,25 +427,51 @@ local function play(character, options)
                     for _,vfx in ipairs(set.extras) do vfx.p.CFrame=world[vfx.joint]*vfx.offset end
                 end
             else
+                for _,prop in ipairs(props) do
+                    prop.p.CFrame=joints[prop.joint].joint.Part1.CFrame*prop.offset
+                end
                 local sampleFrame=math.floor(n)
-                for name,j in pairs(joints) do
+                for name,lag in pairs(historyParts) do
                     local h=history[name] or {}
                     history[name]=h
-                    h[sampleFrame]=j.joint.Part1.CFrame
+                    h[sampleFrame]=joints[name].joint.Part1.CFrame
+                    for key in pairs(h) do if key<sampleFrame-lag then h[key]=nil end end
                 end
             end
             local shifts={}
+            local quality=budget(seconds)
+            for _,edge in pairs(edges) do
+                local d
+                for _,window in ipairs(edge.windows) do
+                    if n>=window.f and n<window["end"] then d=window break end
+                end
+                local origin=edge.limb.CFrame.Position
+                local jump=edge.last and (origin-edge.last).Magnitude>6
+                if jump or edge.cycle~=now or (d and edge.window~=d) then
+                    edge.trail.Enabled=false
+                    edge.trail:Clear()
+                end
+                if d and (d~=edge.window or quality~=edge.cap) then
+                    edge.trail.Lifetime=math.clamp(d.life*({.5,.76,1})[quality],.035,1.25)
+                end
+                edge.trail.Enabled=d~=nil and not jump
+                edge.window,edge.cycle,edge.last,edge.cap=d,now,origin,quality
+            end
             for _,entry in ipairs(tracks) do
-                local d,p=entry.d,entry.p
+                local d=entry.d
                 local f=n-d.start
-                if f<0 or f>=#d.keys then
-                    p.Transparency=1
-                    if entry.light then entry.light.Enabled=false end
-                    if entry.showing and entry.lines then
-                        for _,line in ipairs(entry.lines) do line.p.Transparency=1 end
-                        entry.showing=false
-                    end
+                if f<0 or f>=#d.keys or (d.quality or 1)>quality then
+                    release(entry)
                 else
+                    if entry.level~=quality then
+                        if entry.lines or d.light then release(entry)
+                        elseif entry.p then
+                            entry.p.CastShadow=quality==3 and (d.glow or 0)==0
+                            entry.level=quality
+                        end
+                    end
+                    if not entry.p then allocate(entry,quality) end
+                    local p=entry.p
                     local i=math.floor(f)+1
                     local k,l=d.keys[i],d.keys[math.min(i+1,#d.keys)]
                     local base=pivot
@@ -331,14 +523,13 @@ local function play(character, options)
                     end
                     if entry.lines then
                         drawCurve(entry.lines,p.CFrame,p.Size)
-                        entry.showing=true
                         p.Transparency=1
                     else
                         if d.shape=="shaft" or d.shape=="dart" then
                             p.Size=Vector3.new(p.Size.Z,p.Size.Y,p.Size.X)
                             p.CFrame=p.CFrame*CFrame.Angles(0,math.pi*.5,0)
                         end
-                        p.Transparency=0
+                        p.Transparency=d.transparency or 0
                     end
                 end
             end
@@ -358,7 +549,7 @@ local function play(character, options)
                     if options.onMarker then task.spawn(options.onMarker,mark.name,mark.f) end
                 end
             end
-            if n>=#clip.frames then stop() end
+            if not looping and n>=#clip.frames then stop() end
         end
         draw()
         if not stopped then

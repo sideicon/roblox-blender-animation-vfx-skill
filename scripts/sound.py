@@ -37,12 +37,56 @@ def design(cue, seed, folder):
         peak = cue.get("peak", 0.69)
         env = np.exp(-(((u - peak) / 0.205) ** 2))
         v = env * (0.63 * low + 0.18 * mid + 0.045 * air) + 0.09 * mid * np.sin(np.pi * u) ** 2
+    elif kind in ("swish", "cloth"):
+        pivot = cue.get("peak", 0.55)
+        d = u - pivot
+        env = np.exp(-((d / (0.19 if kind == "swish" else 0.24)) ** 2))
+        if kind == "swish":
+            # Moving band of air with a short, falling edge whistle.
+            phase = np.cumsum(2 * np.pi * pitch * (390 - 220 * np.tanh(8 * d) + 18 * low) / RATE)
+            v = env * (0.41 * low + 0.25 * mid + 0.22 * air + 0.34 * np.sin(phase) * (1 + 0.3 * mid))
+            v += 0.24 * mid * np.exp(-(((d - 0.09) / 0.054) ** 2))
+        else:
+            v = (
+                env
+                * (0.34 * low + 0.41 * mid + 0.24 * air)
+                * (0.61 + 0.39 * np.sin(2 * np.pi * t * (16 + 9 * u)) ** 2)
+            )
+    elif kind == "steel":
+        # Inharmonic resonances plus a short edge scrape.
+        v = (0.75 * air + 0.43 * mid) * np.exp(-t * 63)
+        for j, hz in enumerate((706, 1154, 1943, 3187, 4863)):
+            v += (
+                0.4
+                / (1 + j * 0.32)
+                * np.sin(2 * np.pi * hz * pitch * t + rng.uniform(0, 6))
+                * np.exp(-t * (7 + 3 * j))
+            )
+    elif kind == "scuff":
+        v = (0.39 * mid + 0.26 * air + 0.27 * low) * np.exp(-4 * u) * (0.7 + 0.3 * np.cos(t * 188))
+        v += 0.48 * low * np.exp(-(((u - 0.27) / 0.07) ** 2))
+    elif kind == "rattle":
+        v = 0.12 * mid * np.exp(-5 * u)
+        for when in (0, 0.056, 0.18, 0.42, 0.67):
+            dt = np.maximum(0, t - t[-1] * when)
+            v += (
+                (dt > 0)
+                * (0.31 * air + 0.3 * mid + 0.36 * np.sin(2 * np.pi * rng.uniform(490, 2600) * dt * pitch))
+                * np.exp(-dt * 85)
+                * (1 - when)
+            )
     elif kind == "charge":
         v = (
             (low * 0.33 + air * 0.06) * (0.5 + 0.5 * np.sin((8 + 14 * u) * np.pi * u) ** 2)
             + 0.28 * np.sin(2 * np.pi * pitch * (48 + 85 * u**2) * t)
             + 0.15 * mid
         ) * u**1.25
+    elif kind == "board":
+        # Short, inharmonic body resonance plus leather chatter and a hard rim transient.
+        v = air * 0.7 * np.exp(-t * 172) + mid * 0.9 * np.exp(-t * 48) + low * 0.42 * np.exp(-t * 11)
+        for i, hz in enumerate((108, 184, 312, 609, 1017)):
+            v += np.sin(2 * np.pi * hz * pitch * t) * np.exp(-t * (16 + i * 7)) * 0.67 / (1 + i * 0.38)
+        v += 0.25 * air * np.exp(-np.abs(t - 0.021) * 190)
     elif kind in ("hit", "step"):
         k = pitch * (1.55 if kind == "step" else 1)
         body = np.sin(2 * np.pi * k * (48 * t + 5.6 * (1 - np.exp(-t * 40)))) * np.exp(-t * 11 * k)
@@ -97,7 +141,7 @@ def mix(take, source, out):
         start = round(cue["f"] * RATE / take["fps"])
         if not 0 <= start < total:
             raise ValueError(f"Sound outside timeline: {name}")
-        data = design(cue, take.get("seed", 58) + i, source)[: total - start].copy()
+        data = design(cue, take.get("seed", 58) + cue.get("_seed", i), source)[: total - start].copy()
         peak = np.max(abs(data)) if len(data) else 0
         if peak < 1e-8:
             raise ValueError(f"Empty or silent cue: {name}")

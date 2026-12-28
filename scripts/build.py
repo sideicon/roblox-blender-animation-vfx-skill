@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -9,6 +10,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bpy
+import detail
 from effects import build as effects
 from motion import cf, r6name, rot, sample, tr
 from scene import setup
@@ -49,10 +51,14 @@ def main():
     )
     parser.add_argument("--no-layers", action="store_true", help="Omit optional Blender detail layers")
     parser.add_argument(
-        "--soft-cuts", action="store_true", help="Remove high-contrast impact grades and camera streaks"
+        "--soft-cuts",
+        action="store_true",
+        help="Remove high-contrast impact grades and camera streaks",
     )
+    detail.arguments(parser)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else sys.argv[1:])
-    take = json.loads(args.take.read_text(encoding="utf-8-sig"))
+    source = json.loads(args.take.read_text(encoding="utf-8-sig"))
+    take = detail.compile_take(source, args)
     kind = args.rig or take.get("rig", "R15")
     if kind not in ("R15", "R6") or take["fps"] <= 0 or take["frames"] < 2:
         raise ValueError("Check rig, fps and frame count.")
@@ -71,17 +77,54 @@ def main():
     if any(out.iterdir()):
         raise SystemExit("Choose a new or empty project directory.")
     parts, origins, samples = sample(take, kind)
+    if "fitFrame" in take:
+        from framing import fit_shots
+
+        fit_shots(take, parts, samples)
+        parts, origins, samples = sample(take, kind)
     if args.blocking:
         take["fx"], take["sfx"] = [], []
+    if any("followSpeed" in c for c in take.get("sfx", [])):
+        from combat_fx import sync
+
+        sync(take, samples)
     cues = mix(take, args.take.resolve().parent, out)
     for cue in cues:
         if "file" in cue:
-            original = args.take.resolve().parent / cue["file"]
-            (out / "sources").mkdir(exist_ok=True)
             cue["file"] = "sources/" + cue["name"] + ".wav"
-            shutil.copyfile(original, out / cue["file"])
+    for cue in source.get("sfx", []):
+        if "file" in cue:
+            # Keep a rebuildable copy of dry takes, even when sound was muted.
+            if not re.fullmatch("[a-zA-Z][a-zA-Z0-9_-]*", cue["name"]):
+                raise ValueError("Invalid cue name")
+            path = "sources/" + cue["name"] + ".wav"
+            (out / "sources").mkdir(exist_ok=True)
+            if (out / path).exists():
+                raise ValueError("Use unique source cue names.")
+            shutil.copyfile(args.take.resolve().parent / cue["file"], out / path)
+            cue["file"] = path
+    (out / "source.json").write_text(json.dumps(source, indent=2), encoding="utf-8")
     (out / "take.json").write_text(json.dumps(take, indent=2), encoding="utf-8")
     tracks = effects(take, kind, samples)
+    from replay import analyze
+
+    analyze(out, take, parts, samples, tracks)
+    report = {
+        "detail": take.get("detail", {}),
+        "profile": take.get("optimize", "full"),
+        "rig": kind,
+        "frames": len(samples),
+        "sounds": len(cues),
+        "meshLayers": len(take.get("layers", [])),
+        "sharedTracks": len(tracks),
+        "nativeTrailWindows": sum(d["kind"] == "blade" for d in take.get("layers", [])),
+        "playback": {},
+    }
+    for cap, name in enumerate(["mobile", "balanced", "full"], 1):
+        if take["optimize"] == "mobile" and cap > 1 or take["optimize"] == "balanced" and cap > 2:
+            continue
+        report["playback"][name] = detail.stats(tracks, len(samples), cap)
+    (out / "budget.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     decor(take, kind)
     setup(take, parts, samples, tracks, cues, out)
     if not take["blenderOnly"]:

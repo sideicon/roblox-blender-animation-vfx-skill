@@ -2,10 +2,11 @@
 
 import json
 from itertools import pairwise
-from math import radians, sqrt
+from math import cos, pi, radians, sqrt
 from pathlib import Path
 
 from mathutils import Euler, Matrix, Vector
+from secondary import offset, state
 
 I = Matrix.Identity(4)
 TO_BLENDER = Matrix.Rotation(radians(90), 4, "X")
@@ -26,7 +27,12 @@ def cf(m):
 
 def matrix(values):
     return Matrix(
-        ((*values[3:6], values[0]), (*values[6:9], values[1]), (*values[9:12], values[2]), (0, 0, 0, 1))
+        (
+            (*values[3:6], values[0]),
+            (*values[6:9], values[1]),
+            (*values[9:12], values[2]),
+            (0, 0, 0, 1),
+        )
     )
 
 
@@ -85,6 +91,42 @@ def pose(k, part, kind):
     return rot(angles.get(part, [0] * 3))
 
 
+def ease(mode, u):
+    """Outgoing timing per segment, shared by the camera and all limbs."""
+    if isinstance(mode, list):
+        # Invert the time component. Sampling the Y curve directly changes the timing.
+        if len(mode) != 4 or any(type(n) not in (int, float) or not 0 <= n <= 1 for n in mode):
+            raise ValueError("Bezier easing needs [x1, y1, x2, y2] in the unit square.")
+        if u == 0 or u == 1:
+            return u
+
+        def cubic(a, b, t):
+            return 3 * (1 - t) ** 2 * t * a + 3 * (1 - t) * t * t * b + t**3
+
+        lo, hi = 0.0, 1.0
+        for _ in range(24):
+            t = (lo + hi) / 2
+            if cubic(mode[0], mode[2], t) < u:
+                lo = t
+            else:
+                hi = t
+        return cubic(mode[1], mode[3], (lo + hi) / 2)
+    modes = {
+        "smooth": u * u * (3 - 2 * u),
+        "linear": u,
+        "hold": 0,
+        "in": u * u,
+        "out": 1 - (1 - u) ** 2,
+        "sine": (1 - cos(pi * u)) / 2,
+        "smoother": u**3 * (10 - 15 * u + 6 * u * u),
+        "accelerate": u**3,
+        "brake": 1 - (1 - u) ** 3,
+    }
+    if mode not in modes:
+        raise ValueError(f"Unknown ease {mode!r}")
+    return modes[mode]
+
+
 def blend(keys, f):
     if f <= keys[0]["f"]:
         return keys[0], keys[0], 0
@@ -96,13 +138,7 @@ def blend(keys, f):
             if b.get("cut"):
                 u = 0
             else:
-                u = {
-                    "smooth": u * u * (3 - 2 * u),
-                    "linear": u,
-                    "hold": 0,
-                    "in": u * u,
-                    "out": 1 - (1 - u) ** 2,
-                }[a.get("ease", "smooth")]
+                u = ease(a.get("ease", "smooth"), u)
             return a, b, u
     return keys[-1], keys[-1], 0
 
@@ -166,7 +202,7 @@ def rigid_stance(root, torso, stance):
     return local
 
 
-def arm_ik(kind, side, point):
+def arm_ik(kind, side, point, forearm_length=0.96):
     """Place the grip relative to the shoulder midpoint. Keep rigid hands aligned with forearms."""
     sign = 1 if side == "Right" else -1
     if kind == "R6":
@@ -175,13 +211,16 @@ def arm_ik(kind, side, point):
         return {side + " Arm": reach.rotation_difference(goal).to_matrix().to_4x4()}
     x = Vector((1, 0, 0))
     delta = point - Vector((1.475 * sign, 0, 0))
-    dist = max(0.181, min(1.7399, delta.length))
+    dist = max(
+        abs(0.78 - forearm_length) + 0.001,
+        min(0.78 + forearm_length - 0.0001, delta.length),
+    )
     axis = delta.normalized()
     pole = Vector((sign, -0.82, 0.52))
     bend = (pole - axis * axis.dot(pole)).normalized()
     if bend.length < 0.01:
         raise ValueError("Arm aligned with the elbow pole. Offset the grip slightly.")
-    along = (0.78**2 - 0.96**2 + dist**2) / (2 * dist)
+    along = (0.78**2 - forearm_length**2 + dist**2) / (2 * dist)
     upper = axis * along + bend * sqrt(max(0, 0.78**2 - along**2))
     forearm = axis * dist - upper
 
@@ -228,7 +267,12 @@ def sample(take, kind):
         fov = a.get(lens, a["fov"]) * (1 - u) + b.get(lens, b["fov"]) * u
         if not 1 <= fov <= 120:
             raise ValueError("Use a vertical FOV between 1 and 120 degrees.")
-        frame = {"cam": camera, "fov": fov, "cut": bool(a.get("cut") and a["f"] == f), "actors": {}}
+        frame = {
+            "cam": camera,
+            "fov": fov,
+            "cut": bool(a.get("cut") and a["f"] == f),
+            "actors": {},
+        }
         for actor in take["actors"]:
             a, b, u = blend(actor["keys"], f)
             pos_key = "r6p" if kind == "R6" else "p"
@@ -244,21 +288,80 @@ def sample(take, kind):
                         start = a.get("r6grips", {}).get(side, start)
                         end = b.get("r6grips", {}).get(side, end)
                     local.update(arm_ik(kind, side, lerp(start, end, u)))
+            if kind == "R15" and "staff" in a and "staff" in b:
+                if local:
+                    raise ValueError("Choose staff or independent grips on an interval.")
+                rear, front = [lerp(a["staff"][j], b["staff"][j], u) for j in range(2)]
+                if (rear - front).length < 0.52:
+                    raise ValueError("The polearm needs separated wrists.")
+                axis = aim(rear, front).to_3x3().to_4x4() @ rot([48, 0, 0])
+                for side, point, sign in (("Right", rear, 1), ("Left", front, -1)):
+                    if (point - Vector((1.475 * sign, 0, 0))).length > 1.53:
+                        raise ValueError(f"{side} support wrist out of reach at frame {f}")
+                    chain = arm_ik(kind, side, point, 0.75)
+                    fore = chain[side + "UpperArm"] @ chain[side + "LowerArm"]
+                    chain[side + "Hand"] = fore.inverted() @ axis
+                    local.update(chain)
+            motion = state(actor, f, take["fps"], take.get("detail", {}).get("animation"))
+
+            def rotation(name, a=a, b=b, u=u, f=f, motion=motion):
+                start, end = pose(a, name, kind), pose(b, name, kind)
+                fraction, extra = offset(
+                    motion,
+                    name,
+                    start,
+                    end,
+                    a,
+                    b,
+                    u,
+                    f,
+                    take["fps"],
+                    bool(a.get("grips") or b.get("grips")),
+                )
+                return turn(start, end, fraction) @ rot(extra) if motion else turn(start, end, u)
+
             if kind == "R6" and actor.get("r6stance"):
-                torso = turn(pose(a, "Torso", kind), pose(b, "Torso", kind), u)
-                local.update(rigid_stance(root, torso, actor["r6stance"]))
+                torso = rotation("Torso")
+                stance = dict(actor["r6stance"])
+                for side in ("Left", "Right"):
+                    stance[side] = lerp(
+                        a.get("r6stance", {}).get(side, stance[side]),
+                        b.get("r6stance", {}).get(side, stance[side]),
+                        u,
+                    )
+                local.update(rigid_stance(root, torso, stance))
             if kind == "R15":
                 pelvis = turn(pose(a, "LowerTorso", kind), pose(b, "LowerTorso", kind), u)
                 for side, default in actor.get("feet", {}).items():
                     target = lerp(
-                        a.get("feet", {}).get(side, default), b.get("feet", {}).get(side, default), u
+                        a.get("feet", {}).get(side, default),
+                        b.get("feet", {}).get(side, default),
+                        u,
                     )
                     local.update(leg_ik(root, pelvis, side, target, actor.get("yaw", 0)))
+            corrections = actor.get("corrections", {})
+            if corrections and corrections.get("rig") != kind:
+                raise ValueError("Refit screen-space corrections for the selected rig.")
+            delta = corrections.get("frames", {}).get(str(f), {})
+            if set(delta) - set(by_name):
+                raise ValueError("Unknown correction joint.")
             for p in parts:
                 name, parent = p["name"], p["parent"]
                 base = by_name[parent]["center"] if parent in by_name else (0, 0, 0)
                 if name not in local:
-                    local[name] = turn(pose(a, name, kind), pose(b, name, kind), u)
+                    local[name] = rotation(name)
+                if name == "LeftHand" and "guardFace" in a and "guardFace" in b:
+                    face = turn(rot(a["guardFace"]), rot(b["guardFace"]), u)
+                    local[name] = (local["LeftUpperArm"] @ local["LeftLowerArm"]).inverted() @ face
+                if name in delta:
+                    if (
+                        name in ("UpperTorso", "Torso", "LowerTorso")
+                        or not any(x in name for x in ("Arm", "Hand", "Head"))
+                        or (a.get("grips") or b.get("grips"))
+                        and name != "Head"
+                    ):
+                        raise ValueError("Screen corrections require a free arm or head.")
+                    local[name] = local[name] @ rot(delta[name])
                 body[name] = (
                     body[parent]
                     @ tr(Vector(p["joint"]) - Vector(base))

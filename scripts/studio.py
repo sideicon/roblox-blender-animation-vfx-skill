@@ -16,7 +16,21 @@ def prop(item, typ, key, value):
     el = ET.SubElement(item.find("Properties"), typ, name=key)
     if typ == "CoordinateFrame":
         for tag, x in zip(
-            ["X", "Y", "Z", "R00", "R01", "R02", "R10", "R11", "R12", "R20", "R21", "R22"], value
+            [
+                "X",
+                "Y",
+                "Z",
+                "R00",
+                "R01",
+                "R02",
+                "R10",
+                "R11",
+                "R12",
+                "R20",
+                "R21",
+                "R22",
+            ],
+            value,
         ):
             ET.SubElement(el, tag).text = str(x)
     elif typ == "Vector3":
@@ -40,9 +54,9 @@ def save(root, path):
 
 def sequence(parent, take, name, parts, origin, samples):
     seq = item(parent, "KeyframeSequence", name)
-    prop(seq, "bool", "Loop", "false")
+    prop(seq, "bool", "Loop", "true" if take.get("loop") else "false")
     prop(seq, "token", "Priority", 2)
-    for i, s in enumerate(samples):
+    for i, s in enumerate(samples + samples[:1] if take.get("loop") else samples):
         actor = s["actors"][name]
         key = item(seq, "Keyframe", f"F{i:05d}")
         prop(key, "float", "Time", i / take["fps"])
@@ -71,7 +85,10 @@ def sequence(parent, take, name, parts, origin, samples):
 
 
 def runtime_data(take, parts, origins, samples, tracks):
+    from blades import definition
+
     data = {
+        "blades": [definition(d, take) for d in take.get("layers", []) if d["kind"] == "blade"],
         "name": take["name"],
         "rig": take["rig"],
         "fps": take["fps"],
@@ -80,13 +97,20 @@ def runtime_data(take, parts, origins, samples, tracks):
         "actors": [],
         "frames": [],
         "fx": tracks,
+        "profile": take.get("optimize", "full"),
+        "loop": bool(take.get("loop", False)),
         "marks": take.get("marks", []),
         "accents": take.get("accents", []),
         "audio": [{"name": c["name"], "f": c["f"], "actor": c.get("actor")} for c in take.get("sfx", [])],
     }
     for a in take["actors"]:
         data["actors"].append(
-            {"id": a["id"], "palette": a["palette"], "extras": a["extras"], "origin": cf(origins[a["id"]])}
+            {
+                "id": a["id"],
+                "palette": a["palette"],
+                "extras": a["extras"],
+                "origin": cf(origins[a["id"]]),
+            }
         )
     pairs = {}
     for track in tracks:
@@ -97,7 +121,10 @@ def runtime_data(take, parts, origins, samples, tracks):
     for frame in samples:
         actors = {}
         for name, actor in frame["actors"].items():
-            actors[name] = {"root": cf(actor["root"]), "pose": {k: cf(m) for k, m in actor["pose"].items()}}
+            actors[name] = {
+                "root": cf(actor["root"]),
+                "pose": {k: cf(m) for k, m in actor["pose"].items()},
+            }
         centers = {}
         for key, (owner, pair) in pairs.items():
             body = frame["actors"][owner]["body"]
@@ -122,18 +149,38 @@ def package(take, parts, origins, samples, tracks, out):
     model = ET.Element("roblox", version="4")
     folder = item(model, "Folder", "ClipAnimation")
     player = item(folder, "ModuleScript", "Player")
-    prop(player, "ProtectedString", "Source", (assets / "Player.luau").read_text(encoding="utf-8"))
+    prop(
+        player,
+        "ProtectedString",
+        "Source",
+        (assets / "Player.luau").read_text(encoding="utf-8"),
+    )
     demo = item(folder, "LocalScript", "Preview")
-    prop(demo, "ProtectedString", "Source", (assets / "Preview.client.luau").read_text(encoding="utf-8"))
+    prop(
+        demo,
+        "ProtectedString",
+        "Source",
+        (assets / "Preview.client.luau").read_text(encoding="utf-8"),
+    )
     prop(item(folder, "BoolValue", "Autoplay"), "bool", "Value", "true")
     audio = item(folder, "Folder", "AudioIds")
     prop(item(audio, "StringValue", "mix"), "string", "Value", take.get("mix_id", ""))
     for cue in take.get("sfx", []):
-        prop(item(audio, "StringValue", cue["name"]), "string", "Value", cue.get("asset_id", ""))
+        prop(
+            item(audio, "StringValue", cue["name"]),
+            "string",
+            "Value",
+            cue.get("asset_id", ""),
+        )
     chunks = item(folder, "Folder", "Timeline")
     encoded = runtime_data(take, parts, origins, samples, tracks)
     for i in range(0, len(encoded), 48000):
-        prop(item(chunks, "StringValue", f"{i // 48000:06d}"), "string", "Value", encoded[i : i + 48000])
+        prop(
+            item(chunks, "StringValue", f"{i // 48000:06d}"),
+            "string",
+            "Value",
+            encoded[i : i + 48000],
+        )
     seqs = item(folder, "Folder", "Sequences")
     for name, origin in origins.items():
         sequence(seqs, take, name, parts, origin, samples)
@@ -146,7 +193,9 @@ def package(take, parts, origins, samples, tracks, out):
     prop(spawn, "CoordinateFrame", "CFrame", [0, 2, 0] + cf(I)[3:])
     prop(spawn, "int", "Duration", 0)
     spawn_script = item(
-        item(place, "StarterPlayer", "StarterPlayer"), "StarterPlayerScripts", "StarterPlayerScripts"
+        item(place, "StarterPlayer", "StarterPlayer"),
+        "StarterPlayerScripts",
+        "StarterPlayerScripts",
     )
     spawn_script.append(folder)
     save(place, studio / "Preview.rbxlx")

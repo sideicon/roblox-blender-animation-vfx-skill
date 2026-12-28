@@ -1,15 +1,12 @@
 # Roblox Animation & VFX in Blender
 
-> [!WARNING]
-> **This is a very early beta version.** Expect rough edges, especially with custom avatars, fast cuts, and Roblox Studio playback. Work on a copy of your project and preview the motion before committing to a full render.
+**Very early beta** · [Apache 2.0](LICENSE) · Codex and Claude
 
-Use **Codex or Claude** to turn a reference clip or an original move into an editable Blender animation with Roblox-style characters, moving cameras, layered VFX, and original sound effects.
+Turn a clip or an original brief into an editable Blender scene, a video with synchronized effects and sound, and an optional Roblox Studio package. Choose R15 or R6, review the poses, then refine the motion, camera and effects together.
 
-[![Tidebreak, a fighter casting a blue energy beam across a flooded causeway](assets/tidebreak.jpg)](assets/tidebreak.mp4)
+![Neutral R15 and R6 model references](assets/rigs/comparison.png)
 
-**[Watch Tidebreak](https://raw.githubusercontent.com/sideicon/roblox-blender-animation-vfx-skill/main/assets/tidebreak.mp4)** · [Explore the shot breakdown](references/tidebreak.md) · [Compare the rigs](assets/rigs/comparison.png)
-
-Tidebreak runs for 7.5 seconds at 24 fps. Watch the charge follow both hands and the water split beneath the beam. The video includes three brief flashes. Use `--soft-cuts` when building to omit the high-contrast impact frames and screen-edge streaks.
+[Static pose template](assets/template.json) · [Model references](assets/rigs) · [Setup](references/build.md) · [Choreography and replay](references/showcase.md)
 
 ## Install
 
@@ -17,9 +14,9 @@ Choose the app you use. The skill folder stays named `roblox-blender` so existin
 
 | App | Download | Start a request |
 | --- | --- | --- |
-| [Claude Code](#claude-code) | [Claude skill ZIP](https://github.com/sideicon/roblox-blender-animation-vfx-skill/releases/download/v0.1.0-beta.2/roblox-blender-claude.zip) | `/roblox-blender` |
-| [Claude on the web](#claude-on-the-web) | [Upload-ready ZIP](https://github.com/sideicon/roblox-blender-animation-vfx-skill/releases/download/v0.1.0-beta.2/roblox-blender-claude.zip) | Ask Claude to use the Roblox Blender skill |
-| [Codex](#codex) | [Codex skill ZIP](https://github.com/sideicon/roblox-blender-animation-vfx-skill/releases/download/v0.1.0-beta.2/roblox-blender.zip) | `$roblox-blender` |
+| [Claude Code](#claude-code) | [Claude skill ZIP](https://github.com/sideicon/roblox-blender-animation-vfx-skill/releases/download/v0.2.0-beta.1/roblox-blender-claude.zip) | `/roblox-blender` |
+| [Claude on the web](#claude-on-the-web) | [Upload-ready ZIP](https://github.com/sideicon/roblox-blender-animation-vfx-skill/releases/download/v0.2.0-beta.1/roblox-blender-claude.zip) | Ask Claude to use the Roblox Blender skill |
+| [Codex](#codex) | [Codex skill ZIP](https://github.com/sideicon/roblox-blender-animation-vfx-skill/releases/download/v0.2.0-beta.1/roblox-blender.zip) | `$roblox-blender` |
 
 ### Claude Code
 
@@ -33,15 +30,15 @@ For just one project, use `.claude/skills/roblox-blender` in that project instea
 
 ### Claude on the web
 
-1. Download [roblox-blender-claude.zip](https://github.com/sideicon/roblox-blender-animation-vfx-skill/releases/download/v0.1.0-beta.2/roblox-blender-claude.zip) and keep it zipped.
+1. Download [roblox-blender-claude.zip](https://github.com/sideicon/roblox-blender-animation-vfx-skill/releases/download/v0.2.0-beta.1/roblox-blender-claude.zip) and keep it zipped.
 2. Open **Customize → Skills → + → Create skill → Upload a skill**. Select the downloaded ZIP and enable the skill.
 3. Start a chat and ask Claude to use the Roblox Blender skill. Try an original brief or provide frames and timing notes from a clip you have permission to use.
 
-The upload includes the scripts, both rig references and the example timelines. The demo movie is linked separately. Hosted Claude sessions may lack the Blender runtime or access to files on your computer. In that case, ask for a shot plan and a `take.json` to build locally. See [Anthropic's upload instructions](https://support.claude.com/en/articles/12512180-use-skills-in-claude).
+Both packages contain the reference models, scripts and a neutral template. Hosted Claude sessions may lack the Blender runtime or access to files on your computer. In that case, ask for a shot plan and a `take.json` to build locally. See [Anthropic's upload instructions](https://support.claude.com/en/articles/12512180-use-skills-in-claude).
 
 ### Codex
 
-Run this command or extract the [Codex ZIP](https://github.com/sideicon/roblox-blender-animation-vfx-skill/releases/download/v0.1.0-beta.2/roblox-blender.zip) into `~/.codex/skills/`. Check for `~/.codex/skills/roblox-blender/SKILL.md` and restart Codex.
+Run this command or extract the [Codex ZIP](https://github.com/sideicon/roblox-blender-animation-vfx-skill/releases/download/v0.2.0-beta.1/roblox-blender.zip) into `~/.codex/skills/`. Check for `~/.codex/skills/roblox-blender/SKILL.md` and restart Codex.
 
 ```sh
 git clone --depth 1 https://github.com/sideicon/roblox-blender-animation-vfx-skill.git "$HOME/.codex/skills/roblox-blender"
@@ -65,28 +62,54 @@ The skill guides the assistant through inspecting the footage, planning shots an
 | --- | --- |
 | Blender scene | Editable rig, poses, camera, lights, effect collections and sound strips |
 | Render and audio | MP4, stereo mix and individual WAV cues. Music and voices are off by default. |
+| Offline replay | Chapter loops, cue jumps, quarter-speed playback, frame stepping and camera-correct motion paths |
+| Review | Measured contact windows, lens crossings, effect counts and optional reference silhouette comparisons |
 | Take | A JSON timeline you can edit and rebuild for a different rig or timing |
 | Optional Studio files | Preview place, insertable model, cutscene and reusable move |
 
 **Studio is optional.** Use `--blender-only` to skip Studio packaging. Blender-specific shaders and detailed effects stay in Blender. The Studio player needs approved audio IDs, and live playback has not been verified in this beta.
 
-## Build the demo yourself
+## Start from a neutral rig
 
-For a headless build, use Python 3.11 in a fresh virtual environment. Run these commands from the directory containing `SKILL.md` with the environment activated. The Blender Python package is a large download. If you already have Blender 4.5 LTS, see the [Blender command-line instructions](references/build.md) for the alternative setup.
+Use Python 3.11 in a virtual environment. Run these commands from the installed skill directory. The template holds a single pose for one second and contains no authored motion, effects or audio.
 
 ```sh
 python -m pip install -r requirements.txt
-python scripts/build.py assets/tidebreak.json output/tidebreak --blender-only
-python scripts/check.py output/tidebreak
-python scripts/render.py output/tidebreak --width 1280 --samples 10
-python scripts/media.py encode output/tidebreak
+python scripts/build.py assets/template.json output/neutral
+python scripts/check.py output/neutral
 ```
 
-Open `output/tidebreak/film.mp4` or `output/tidebreak/animation.blend`. Keep the adjacent `audio` folder with the Blender file. Use a new output folder for each build.
+Open `output/neutral/animation.blend`. Keep the adjacent rig folder with it. Add `--rig R6` and change the output folder to try the six-part rig. Make your own copy of the template outside this repository and follow the [timeline guide](references/timeline.md) to add keys, cuts and cues.
 
-For a smaller test, use [Breakwater](assets/pulse.json), a 60-frame punch. Add `--rig R6` to the build command to try the classic rig. Add `--beats --folder checks` to the render command for a quick look at shot changes and impact frames before rendering the complete movie.
+## Choose detail and playback
+
+Choose **Core**, **Action**, **Cinematic** or **Showcase** independently for motion, VFX and SFX. Studio playback has a separate automatic, mobile, balanced or full setting. Start with automatic playback and check the effect budget on your intended device.
+
+## Build a weapon study
+
+```sh
+python scripts/combat.py block,deflect,bash,slash output/guard.json --weapon saber --shield buckler
+python scripts/build.py output/guard.json output/guard --tier 4 --optimize auto
+python scripts/check.py output/guard
+```
+
+Use `--shield kite` for a heavier guard. Try `sweep,thrust,slash` with `--weapon glaive` and no shield for a two-hand study. Both rigs support individual studies.
+
+Render your own study and save an offline replay with the movie embedded.
+
+```sh
+python scripts/render.py output/guard --width 960 --samples 6 --cull
+python scripts/media.py encode output/guard --embed-replay
+```
 
 ## Customize and give feedback
+
+To check changes from a repository checkout, run `python tools/test_showcase.py` with the Blender Python runtime. The tests cover blade attachment, paired rigs, lens crossings and offline replay generation. For the full motion study, run `python scripts/audit.py output/matrix.csv --tiers 1 2 3 4`.
+
+- [Detail and playback](references/quality.md) explains the four creative tiers and the independent performance settings.
+- [Weapon studies](references/combat.md) covers effort, timing and off-hand shields.
+- [Reference review](references/shadow.md) compares silhouettes and grip-to-tip motion.
+- [Secondary motion](references/motion.md) covers idles, locomotion and follow-through.
 
 - [Timeline guide](references/timeline.md) covers poses, sound cues, camera cuts and effects.
 - [VFX guide](references/layers.md) covers branching lightning, trails, cracks, wakes and splashes.

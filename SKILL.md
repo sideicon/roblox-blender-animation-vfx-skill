@@ -1,6 +1,6 @@
 ---
 name: roblox-blender
-description: Adapt an uploaded anime or action clip into a Roblox-style 3D animation in Blender, or animate an original move. Use for R15 and R6 rig references, cinematics, fights, two-hand beams, attached lightning, motion trails, water effects, layered Foley, and Roblox Studio cutscenes or moves.
+description: Adapt an uploaded anime or action clip into a Roblox-style 3D animation in Blender, or animate an original move. Use for R15 and R6, four animation, VFX and SFX tiers, performance optimization, reference silhouette or weapon matching, grip and tip correction, weight-aware combat, blade trails, shield blocks, interactive replay, GIF previews, dodges, idles, locomotion, secondary motion, beams and Roblox Studio cutscenes or moves.
 ---
 
 # Roblox animation in Blender
@@ -19,6 +19,8 @@ Use choices the person already gave. Ask the missing creative choices together, 
 
 - **Look** — offer blocky avatars with outfits and a set matched to the clip, plain dummies on a simple stage, or their own avatars and map. For the last option, obtain the relevant files or a usable export. Preserve their rig and map.
 - **Review** — offer a finished result in one pass, a rough animation for approval before effects and sound, or approval after each shot. Respect the selected stopping points. If asked to decide, pick the clip-matched look and a single complete pass.
+- **Detail** — offer **1 Core** for the main beats, **2 Action** for stronger motion and trails, **3 Cinematic** for layered animation, lighting and Foley, or **4 Showcase** for the fullest treatment. Let one number cover all three channels or accept separate animation, VFX and SFX tiers. Follow [detail and performance](references/quality.md). When asked to decide, use 3. Keep plate timing and contact poses at every tier.
+- **Performance** — offer optional optimization independently. Use balanced when someone just asks to optimize, mobile for a lean export and auto for player-side adaptation. Show how to change the client preference. Retain an editable full master and compare the heaviest frame. Report measured counts separately from actual frame-rate tests.
 - Default to **R15**. Mention **R6** as an option without making the person answer an extra question. Default to an editable Blender project and video plus a Studio cutscene and a reusable move for each actor. For Blender-only requests, use `--blender-only` to keep the complete render, effects and sound. Skip Studio work when it is out of scope.
 - If the reference is missing, ask for the upload or an accessible local path and the intended section if ambiguous. A title alone cannot establish frame-accurate action. For an original brief, start from the described movement.
 
@@ -31,7 +33,7 @@ Check the [model sheet](assets/rigs/comparison.png) for silhouette, reach and jo
 | R15, default | [R15.blend](assets/rigs/R15.blend) | [R15.glb](assets/rigs/R15.glb) | [R15.json](assets/rigs/R15.json) |
 | R6 | [R6.blend](assets/rigs/R6.blend) | [R6.glb](assets/rigs/R6.glb) | [R6.json](assets/rigs/R6.json) |
 
-For a two-handed charge, sustained beam, target break or impact cut, see [Tidebreak](references/tidebreak.md). For a quick one-hand strike see [Breakwater](assets/pulse.json).
+For two-handed charges and target breaks, see [beam mechanics](references/beam.md). Start new takes from [the neutral template](assets/template.json).
 
 ## Read the clip before posing
 
@@ -39,10 +41,19 @@ Follow [the build guide](references/build.md) to inspect the file and its timing
 
 Make a small shot ledger in the project with source seconds, output frame ranges, actor and prop positions, camera/lens, anticipation, contact, hold, recovery, effect anchors and sound onsets. Mark hidden details as inferred. Keep screen direction and handedness consistent through cuts. Distinguish a moving camera from a character crossing the set by tracking background landmarks. Work in source time, mapping each timestamp once with `round((pts - in_point) * fps)`.
 
+## Specialized workflows
+
+- **Fights and replays** — follow [the showcase guide](references/showcase.md). Establish which hand drives each weapon. Set the contact frames and keep near misses clear. Inspect `contacts.json` before adding sparks and sound. Anchor the full cutting edge at both ends. Watch the replay at quarter speed, step through each catch and verify the recovery from the next camera too.
+
+- **Weapons, dodges and loads** — use [combat and load studies](references/combat.md) for an original combo or when weight changes the performance. Compare timing, balance, floor clearance and recovery with effects muted. Treat generated keys as editable starting points. Keep reference timing authoritative.
+- **Shadow copy** — for close footage matches, use [silhouette review](references/shadow.md) before final effects. Compare the actual source and the Blender actor at matched times. Isolate weapons and props separately. Measure contours and directed grip-to-tip motion. Fit observed points only on a free limb and check the result from multiple views. Inspect worst frames, correct the camera and motion, then repeat. Keep automatic offsets off during alignment. Distinguish visible mask agreement from inferred motion.
+- **Motion** — for idles, transitions, locomotion, attacks or follow-through, use [secondary motion](references/motion.md). Author the primary action first. Keep pins on contacts, grip and foot constraints, and preserve holds. Check cyclic motion across its seam. For clips use secondary motion only where supported by the footage.
+- **Tier comparisons** — if requested, render the same take at all four levels and use `scripts/reel.py` to audition the sounds separately and compare frames in sync.
+
 ## Animate and review
 
 1. Author a project-specific take using [the timeline guide](references/timeline.md). Use the examples to learn the format, test the setup or reproduce a requested demo. For new work, design the poses, stage, effects, camera and sounds around the actual brief. When a requested effect, prop, deformation or rig exceeds the helper, extend a project-local copy or animate it directly in Blender and update any requested Studio counterpart.
 2. Block in 3D at real depth. Set contacts and camera first, then the lead-in, follow-through and settling poses. Compare silhouettes, eyelines, hand paths, foot plants and negative space at matching frames. Adjust the hips and staging for shorter limbs. Preserve holds, impact frames and intentional stepped timing. Use genuine 3D motion between views.
 3. Render a low-resolution pass. For rough review, deliver the silent blocking video and wait for feedback. For per-shot review, show the current shot with its time range and wait before advancing. For single-pass work, review and fix the blocking yourself.
 4. Apply [effects and sound](references/timeline.md#effects-and-sound) after the motion reads clearly. Use [Blender detail layers](references/layers.md) for socket trails, lightning, energy surfaces, ground fractures and water reactions. Decide what each effect communicates. Protect the eyes, hands and contact point through camera changes. Compare the busiest beats with those layers muted and remove distractions. Default to fresh layered SFX only, without voices or music. Match movement, contact and decay. Keep the original clip soundtrack out of the mix unless the user asks to use it.
-5. Render, encode, reopen and check [each requested output](references/build.md#delivery-checks). For a close match, compare the local source and render in sync with `media.py compare`. Share the video and editable project with its audio. Include Studio files when requested or part of the agreed delivery. Tell the user which rig, review mode and look were used, where any close match was constrained, and what was actually tested. Distinguish local file checks from a Studio Play test. Do not publish assets or change a live experience as part of a local export.
+5. Render, encode, reopen and check [each requested output](references/build.md#delivery-checks). For a close match, supplement the shadow pass with a synced `media.py compare` of the final footage. Share the video, its offline interactive replay and the editable project with its audio. Keep a linked replay beside its matching MP4, or use `--embed-replay` for one portable page. For a requested showcase, export a GIF and a still from the finished render. Choose the frame where the pose and the effect read together. Include Studio files when requested or part of the agreed delivery. Tell the user which rig, review mode and look were used, where any close match was constrained, and what was actually tested. Distinguish local file checks from a Studio Play test. Do not publish assets or change a live experience as part of a local export.
