@@ -4,11 +4,21 @@
 
 Turn a clip or an original brief into an editable Blender scene, a video with synchronized effects and sound, and an optional Roblox Studio package. Choose R15 or R6, review the poses, then refine the motion, camera and effects together.
 
-[Install for Codex or Claude](#install) · [Rig references](#rig-references) · [Setup guide](references/build.md)
+[Install for Codex or Claude](#install) · [Compare all four tiers](#compare-all-four-tiers) · [Rig references](#rig-references) · [Setup guide](references/build.md)
 
 ## Showcase
 
-Four original R15 animations rendered in Blender at **Tier 4 · Showcase**. These silent loops contain bright effects and fast cuts. Select a GIF to see it at full size.
+These original R15 animations were rendered in Blender. The silent loops contain bright effects and fast cuts. Select a GIF to see it at full size.
+
+### Compare all four tiers
+
+**Tidebreak** uses the same camera and timing in all four panels. Watch the energy gather between the hands, then follow the beam across the water.
+
+[![Synchronized Tidebreak beam attack in four panels. Core and Action appear above Cinematic and Showcase. Each tier adds detail to the charge, beam and impact.](https://raw.githubusercontent.com/sideicon/roblox-blender-animation-vfx-skill/2c0b47a841accc5bedd5b2930274ba5b7ac7678a/previews/tidebreak-tiers.gif)](https://raw.githubusercontent.com/sideicon/roblox-blender-animation-vfx-skill/2c0b47a841accc5bedd5b2930274ba5b7ac7678a/previews/tidebreak-tiers.gif)
+
+**Core** shows the beam and impact. **Action** adds a spiral and flying debris. **Cinematic** adds lightning and a wake across the water. **Showcase** layers in more arcs, sparks and pressure rings.
+
+The sound changes too. These four renders use **6, 18, 29 and 47 sound cues**, respectively. You can [set motion, effects and sound separately](references/quality.md).
 
 ### Stormglass · Sword and shield vs. two-handed glaive
 
