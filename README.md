@@ -4,6 +4,36 @@
 
 Turn a clip or an original brief into an editable Blender scene, a video with synchronized effects and sound, and an optional Roblox Studio package. Choose R15 or R6, review the poses, then refine the motion, camera and effects together.
 
+[Install for Codex or Claude](#install) · [Rig references](#rig-references) · [Setup guide](references/build.md)
+
+## Showcase
+
+Four original R15 animations rendered in Blender at **Tier 4 · Showcase**. These silent loops contain bright effects and fast cuts. Select a GIF to see it at full size.
+
+### Stormglass · Sword and shield vs. two-handed glaive
+
+[![Vesper leaps above the arena and strikes Sol’s shield, sending blue and gold sparks across the sundial](https://raw.githubusercontent.com/sideicon/roblox-blender-animation-vfx-skill/54fcb627cf2693fcd9088ba6dd98640dab51c78d/previews/stormglass.gif)](https://raw.githubusercontent.com/sideicon/roblox-blender-animation-vfx-skill/54fcb627cf2693fcd9088ba6dd98640dab51c78d/previews/stormglass.gif)
+
+Watch the glaive tip stay on the shield as Sol sinks under the strike. The blue ring turns with the shield, then expands as Sol pushes back.
+
+| Tidebreak · Energy beam | Moonfall · Blade trails |
+| --- | --- |
+| [![Blue energy gathers between a fighter’s palms and launches across the water](https://raw.githubusercontent.com/sideicon/roblox-blender-animation-vfx-skill/54fcb627cf2693fcd9088ba6dd98640dab51c78d/previews/tidebreak.gif)](https://raw.githubusercontent.com/sideicon/roblox-blender-animation-vfx-skill/54fcb627cf2693fcd9088ba6dd98640dab51c78d/previews/tidebreak.gif) | [![A cyan saber and an amber glaive sweep into a clash in a moonlit courtyard](https://raw.githubusercontent.com/sideicon/roblox-blender-animation-vfx-skill/54fcb627cf2693fcd9088ba6dd98640dab51c78d/previews/moonfall.gif)](https://raw.githubusercontent.com/sideicon/roblox-blender-animation-vfx-skill/54fcb627cf2693fcd9088ba6dd98640dab51c78d/previews/moonfall.gif) |
+| The charge follows both hands. A pressure wave lifts water along the beam’s path. | The trails trace the full cutting edges and taper as the weapons lock. |
+
+<details>
+<summary><strong>Gatebreak · Watch two ways to block a glaive</strong></summary>
+
+[![A shield fighter braces against a glaive thrust, then turns a second attack off the rim at sunset](https://raw.githubusercontent.com/sideicon/roblox-blender-animation-vfx-skill/54fcb627cf2693fcd9088ba6dd98640dab51c78d/previews/gatebreak.gif)](https://raw.githubusercontent.com/sideicon/roblox-blender-animation-vfx-skill/54fcb627cf2693fcd9088ba6dd98640dab51c78d/previews/gatebreak.gif)
+
+The first thrust stops at the center of the shield. On the second attack, the defender turns the rim to guide the blade away.
+
+</details>
+
+[Stage a fight and review the replay](references/showcase.md) · [Build a two-handed beam](references/beam.md) · [Choose a detail tier](references/quality.md)
+
+## Rig references
+
 ![Neutral R15 and R6 model references](assets/rigs/comparison.png)
 
 [Static pose template](assets/template.json) · [Model references](assets/rigs) · [Setup](references/build.md) · [Choreography and replay](references/showcase.md)
