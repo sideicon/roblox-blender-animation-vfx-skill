@@ -61,6 +61,19 @@ Repeat the comparison with `revised/weapon` and `revised-track/points.json` into
 - `--fit` minimizes screen residuals by rotating a free arm or head about actual rig pivots. Choose `--limb Left`, `Right` or `Head`. R15 keeps a hinged elbow. R6 has only one rigid arm joint per side. Include the elbow or a point on a broad edge to constrain the fit. The solver limits local rotations to `--limit` degrees per axis and penalizes abrupt changes in correction. It resets across gaps and cuts. `--pin` protects selected frames. Explicit held poses share one correction. Keep stops pinned when already correct.
 - `fit.json` compares errors. The output source stores rig-specific `corrections`, the measured camera and the original motion settings. To refit, use the original project again. Changing the rig, camera, timing or animation tier invalidates a fit. Use the original keys for two-hand grip IK, large changes or occluded spans. Review depth and collisions separately. There is no automatic pose extraction from raw footage.
 
+## Silhouette Matching 2.0
+
+Add `--motion-map` to compare the path between poses as well as visible coverage. Supply actual shot boundaries with `--cuts`. A weapon pass and a body pass often reveal different problems.
+
+```text
+python scripts/shadow.py reference.mp4 project/frames review --source-mask source-matte --candidate-mask project/weapon --size 640 360 --fps 24 --blade --motion-map --search-lag 2 --cuts 14 37 65
+```
+
+- Each `motion-*.png` covers one shot. Cyan counts source-only pixels, orange counts candidate-only pixels and violet counts different silhouette changes. The three panels share a square-root intensity scale within that shot. `summary.json` records the scale peak and the transition with the most mismatched pixels.
+- `motionAgreement` counts pixels entering or leaving both masks in the same direction divided by all pixels changing in either mask. It is empty at cuts and on static pairs. A bright patch can reflect a camera or timing error. Inspect the actual footage before adjusting pose. Direction here describes changes in mask occupancy. It cannot resolve movement hidden inside the silhouette.
+- Optional `--ignore-mask occluders` accepts a matching video, PNG sequence or polygon track starting at local comparison frame zero. Mark excluded foreground areas white and keep the rest black. Exclusions apply to both silhouettes. Temporal comparison uses only pixels visible at both instants. Omit occluded landmark observations separately.
+- Use a fixed camera, identical frame times and isolated masks to compare two performances. Report agreement on protected frames separately from intentional choreography changes. For a footage match always return to the visible reference camera after the diagnostic pass.
+
 ## Read the results and revise
 
 Watch `overlay.mp4`. Cyan covers source-only pixels, orange covers candidate-only pixels and white is shared. In `frames.csv` inspect intersection over union (IoU), missing and extra pixel counts, and signed candidate-minus-source center error. Positive X is right and positive Y is down. Blank metrics mean unavailable. Empty pairs are counted separately. One-sided visibility scores zero.

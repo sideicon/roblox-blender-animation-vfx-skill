@@ -59,6 +59,43 @@ def chapters(t, cuts):
     ]
 
 
+def sightlines(t, samples, events, timing):
+    """Check camera-to-contact segments against oriented solid stage boxes."""
+    from framing import intersects
+    from mathutils import Vector
+    from motion import tr, rot
+
+    obstacles = [
+        (a["name"], (tr(a["p"]) @ rot(a.get("r", [0, 0, 0]))).inverted(), Vector(a["size"]) * 0.5)
+        for a in t.get("stage", [])
+        if a.get("shape", "box") == "box"
+    ]
+    w, h = t["size"]
+    marks = {m["f"]: m["name"] for m in t.get("marks", [])}
+    out = []
+    for f, (kind, p) in enumerate(events):
+        if p is None or kind not in (1, 2, 3, 4, 5, 6, 7):
+            continue
+        eye = samples[f]["cam"].translation
+        xy = timing[f][1]
+        notes = []
+        if xy is None or not (0 <= xy[0] <= w and 0 <= xy[1] <= h):
+            notes.append("off screen")
+        else:
+            if min(xy[0] / w, 1 - xy[0] / w, xy[1] / h, 1 - xy[1] / h) < 0.06:
+                notes.append("near edge")
+            for label, inv, r in obstacles:
+                end = inv @ p
+                # A target embedded in a wall should not flag the wall itself.
+                if all(abs(v) <= radius + 0.005 for v, radius in zip(end, r)):
+                    continue
+                if intersects(inv @ eye, end, r):
+                    notes.append("behind " + label)
+                    break
+        out.append(dict(f=f, name=marks.get(f, "Cue"), review=notes))
+    return out
+
+
 def collect(t, parts, samples, tracks, checks):
     from mathutils import Vector
     from motion import matrix, r6name, reference
@@ -83,6 +120,14 @@ def collect(t, parts, samples, tracks, checks):
         off = p.get("offset", [0, 0, 0])
         return body[part] @ Vector(p.get("r6offset", off) if rig == "R6" else off)
 
+    for e in t.get("strikes", []):
+        front = bank.get("RX." + e["id"] + ".Front")
+        if front:
+            points = [[None, None] for _ in range(n)]
+            for f, (pose, _) in enumerate(front["keys"], front["start"]):
+                points[f] = [None, matrix(pose).translation]
+            add(e["id"] + " front", points)
+            events[e["hit"]] = (5, points[e["hit"]][1])
     for a in t["actors"]:
         who = a["id"]
         probes = a.get("probes", {})
@@ -145,6 +190,22 @@ def collect(t, parts, samples, tracks, checks):
             for f, p in enumerate(e["path"], e["f"]):
                 if events[f][0] == 1:
                     events[f] = (1, Vector(p))
+    if t.get("volleys") and not t.get("blocking"):
+        from volley import anchor, tip
+
+        for e in t["volleys"]:
+            for i in range(e["count"]):
+                trk = bank[f"RX.{e['id']}.Tip{i}"]
+                points = [[None, None] for _ in range(n)]
+                for f, (cf, size) in enumerate(trk["keys"], trk["start"]):
+                    points[f] = [matrix(cf) @ Vector((0, 0, size[2] * 0.5)), tip(trk, f)]
+                add(f"{e['id']} {i + 1}", points)
+                legend[-1][1] = "#" + e["colors"][i % 2]
+                hit = e["hit"] + i * e["interval"]
+                if events[hit][0] in (0, 4):
+                    events[hit] = (4, points[hit][1])
+            if "finish" in e and events[e["finish"]][0] == 0:
+                events[e["finish"]] = (6, anchor(e, rig, samples, e["finish"], True))
     pos = []
     timing = []
     for f, row in enumerate(samples):
@@ -173,6 +234,7 @@ def collect(t, parts, samples, tracks, checks):
         k, p = events[f]
         timing.append([k, screen(p)])
     return {
+        "sightlines": sightlines(t, samples, events, timing),
         "title": str(t.get("replay", {}).get("title", t["name"])),
         "size": t["size"],
         "fps": t["fps"],
@@ -183,6 +245,30 @@ def collect(t, parts, samples, tracks, checks):
         "events": timing,
         "chapters": chapters(t, cuts),
         "flashes": bool(t.get("accents")),
+        **(
+            {
+                "exchanges": [
+                    {
+                        k: r[k]
+                        for k in (
+                            "id",
+                            "f",
+                            "end",
+                            "kind",
+                            "actor",
+                            "target",
+                            "material",
+                            "speed",
+                            "reaction",
+                            "responseScale",
+                        )
+                    }
+                    for r in samples[0]["direction"]["events"]
+                ]
+            }
+            if "direction" in samples[0]
+            else {}
+        ),
     }
 
 
@@ -198,11 +284,27 @@ def analyze(project, t, parts, samples, tracks):
             "Review props near the lens in contacts.json at indices", [q["f"] for q in checks["nearCamera"]]
         )
     data = collect(t, parts, samples, tracks, checks)
+    flagged = [r["f"] for r in data["sightlines"] if r["review"]]
+    if flagged:
+        print("Review impact framing with board.py --impacts at indices", flagged)
+    from orbit import bake
+
+    bake(project, t, parts, samples, tracks)
+    if (
+        t.get("strikes")
+        or t.get("volleys")
+        or any("expression" in a or a.get("streamers") for a in t["actors"])
+        or any("resonance" in e for e in t.get("fx", []))
+    ):
+        from performance import report as performance_report
+
+        audit = performance_report(t, samples, tracks)
+        (project / "performance.json").write_text(json.dumps(audit, indent=2), encoding="utf8")
     (project / "replay.json").write_text(json.dumps(data, separators=(",", ":")), encoding="utf8")
     return data
 
 
-def write(project, video=None, destination=None, embed=False):
+def write(project, video=None, destination=None, embed=False, before=None, orbit=True):
     meta = project / "replay.json"
     if not meta.exists():
         import bpy  # noqa: F401
@@ -214,6 +316,26 @@ def write(project, video=None, destination=None, embed=False):
         data = analyze(project, t, parts, samples, build(t, t["rig"], samples))
     else:
         data = json.loads(meta.read_text(encoding="utf8"))
+    if (project / "performance.json").is_file():
+        perf = json.loads((project / "performance.json").read_text(encoding="utf8"))
+        if perf["frames"] != len(data["pos"]) or perf["fps"] != data["fps"]:
+            raise ValueError("The performance report and the replay need the same clock.")
+        data["performance"] = perf
+    data.pop("orbit", None)
+    viewer = ""
+    orbit_path = project / "orbit.json"
+    if orbit and orbit_path.is_file():
+        info = json.loads(orbit_path.read_text(encoding="utf8"))
+        if (
+            info.get("version") != 1
+            or info.get("count") != len(data["pos"])
+            or info.get("fps") != data["fps"]
+        ):
+            raise ValueError(
+                "Orbit data must use this replay's frame count and clock. Rebuild the project."
+            )
+        data["orbit"] = info
+        viewer = (Path(__file__).resolve().parents[1] / "assets" / "orbit.js").read_text(encoding="utf8")
     video = video or project / (
         "blocking.mp4"
         if (project / "blocking.mp4").is_file() and not (project / "film.mp4").is_file()
@@ -226,18 +348,28 @@ def write(project, video=None, destination=None, embed=False):
         raise ValueError("Choose an HTML destination.")
     if page.exists():
         raise FileExistsError(f"Choose a new name for the replay page: {page}")
-    src = (
-        "data:video/mp4;base64," + base64.b64encode(video.read_bytes()).decode()
-        if embed
-        else quote(Path(os.path.relpath(video.resolve(), page.parent.resolve())).as_posix())
-    )
+
+    def source(movie):
+        uri = (
+            "data:video/mp4;base64," + base64.b64encode(movie.read_bytes()).decode()
+            if embed
+            else quote(Path(os.path.relpath(movie.resolve(), page.parent.resolve())).as_posix())
+        )
+        return html.escape(uri, quote=True)
+
+    if before and (
+        not before.is_file() or before.suffix.lower() != ".mp4" or before.resolve() == video.resolve()
+    ):
+        raise ValueError("Choose a different MP4 on the same frame clock for the original.")
     w, h = data["size"]
     # Untrusted labels never enter raw markup or executable script strings.
     mapping = {
+        "VIEWER": viewer,
         "DATA": json.dumps(data, separators=(",", ":"), ensure_ascii=True).replace("<", r"\u003c"),
         "TITLE": html.escape(data["title"]),
         "RIG": html.escape(data["rig"]),
-        "MEDIA": html.escape(src, quote=True),
+        "MEDIA": source(video),
+        "ORIGINAL": source(before) if before else "",
         "VIDEO": html.escape(video.name),
         "W": str(int(w)),
         "H": str(int(h)),
@@ -255,6 +387,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path)
     parser.add_argument("--video", type=Path)
+    parser.add_argument("--no-orbit", action="store_true", help="Omit embedded 3D geometry")
+    parser.add_argument("--before-video", type=Path, help="Optional original MP4 on the same frame clock")
     parser.add_argument("--out", type=Path)
     parser.add_argument(
         "--embed",
@@ -262,4 +396,4 @@ if __name__ == "__main__":
         help="Include the MP4 for a single portable file",
     )
     a = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else sys.argv[1:])
-    write(a.project, a.video, a.out, a.embed)
+    write(a.project, a.video, a.out, a.embed, a.before_video, not a.no_orbit)

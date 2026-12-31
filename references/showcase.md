@@ -76,6 +76,8 @@ Place sparks and their sharp sound at first contact. For a shield use the moving
 
 ## Review and share
 
+Check the duel in [3D orbit](orbit.md) with **O**. Pause on a catch, hide effects and trails, then rotate until you can see the edge and both wrists. Select a fighter to follow the recovery. Check the same frame in the movie for obstructions. For a [volley](volley.md), inspect the first, middle and final arrivals, then the gap before the finisher. Use `board.py --impacts` to review the camera at every spatial cue.
+
 `media.py encode` also writes a local HTML replay by default. Keep the matching MP4 next to it. `--embed-replay` puts the movie inside the HTML for a single portable file. `--no-replay` skips the page. For an existing build, run `python scripts/replay.py output/gate --video output/gate/film.mp4 --embed --out gallery/gate.html`. Older projects without `replay.json` need the Blender Python runtime to resample the take. The player runs offline and needs H.264 support.
 
 Use **Space** to play or pause, **← / →** to step, **[ / ]** to seek to cues and **B** to show paths. Choose a chapter to loop it, **Esc** to leave the loop, or **Full sequence** to restart. Motion paths reproject up to five earlier samples from the current camera and reset on a cut. The legend covers weapon probes, the shield boss and rim, bare hands or a beam. Cue marks can be authored effect onsets even when no actors overlap. Contact labels come from the geometry report.

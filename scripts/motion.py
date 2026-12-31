@@ -5,6 +5,7 @@ from itertools import pairwise
 from math import cos, pi, radians, sqrt
 from pathlib import Path
 
+import polish
 from mathutils import Euler, Matrix, Vector
 from secondary import offset, state
 
@@ -151,8 +152,8 @@ def turn(a, b, u):
     return a.to_quaternion().slerp(b.to_quaternion(), u).to_matrix().to_4x4()
 
 
-def leg_ik(root, lower, side, target, yaw):
-    """Two-link leg, knee pointing forward and the sole flat at the specified ankle."""
+def leg_ik(root, lower, side, target, yaw, heel=0):
+    """Two-link leg, knee pointing forward and an optional toe pivot."""
     parent = root @ lower
     hip = parent @ Vector((0.5 if side == "Right" else -0.5, -0.98, 0))
     v = Vector(target) - hip
@@ -176,7 +177,7 @@ def leg_ik(root, lower, side, target, yaw):
     return {
         side + "UpperLeg": parent.to_quaternion().inverted().to_matrix().to_4x4() @ upper,
         side + "LowerLeg": upper.inverted() @ low,
-        side + "Foot": low.inverted() @ face,
+        side + "Foot": low.inverted() @ face @ rot((-heel, 0, 0)),
     }
 
 
@@ -236,6 +237,28 @@ def arm_ik(kind, side, point, forearm_length=0.96):
     return {side + "UpperArm": a, side + "LowerArm": a.inverted() @ b, side + "Hand": I}
 
 
+def decor(take, kind):
+    for a in take["actors"]:
+        a["palette"] = {
+            "skin": "FFBE87",
+            "shirt": "2666CA",
+            "sleeve": "182345",
+            "legs": "202746",
+            "shoe": "F2FCFF",
+            **a.get("palette", {}),
+        }
+        a["extras"] = [dict(d) for d in a.get("extras", []) if d.get("rig", kind) == kind]
+        for d in a["extras"]:
+            # Carry held equipment into PlayMove unless the author explicitly opts out.
+            if d.get("role") in ("weapon", "shield"):
+                d.setdefault("moveProp", True)
+            if kind == "R6":
+                d["part"] = r6name(d["part"])
+                d["p"] = d.get("r6p", d["p"])
+    for d in take.get("stage", []) + [d for a in take["actors"] for d in a["extras"]]:
+        d["cf"] = cf(tr(d["p"]) @ rot(d.get("r", [0, 0, 0])))
+
+
 def sample(take, kind):
     parts = layout(kind)
     by_name = {p["name"]: p for p in parts}
@@ -253,8 +276,11 @@ def sample(take, kind):
                 raise ValueError(f"Unknown joints: {unknown}")
     origins = {}
     for a in take["actors"]:
+        polish.prepare(a, kind, take["frames"])
         origins[a["id"]] = tr(a.get("origin", a["keys"][0]["p"])) @ rot((0, a.get("yaw", 0), 0))
     samples = []
+    if take.get("strikes"):
+        from kinetic import timing, camera as kick_camera
     for f in range(take["frames"]):
         a, b, u = blend(take["camera"], f)
         target = "r6at" if kind == "R6" else "at"
@@ -274,12 +300,14 @@ def sample(take, kind):
             "actors": {},
         }
         for actor in take["actors"]:
-            a, b, u = blend(actor["keys"], f)
+            pose_time = timing(take, actor["id"], f) if take.get("strikes") else f
+            a, b, u = blend(actor["keys"], pose_time)
             pos_key = "r6p" if kind == "R6" else "p"
             root = tr(lerp(a.get(pos_key, a["p"]), b.get(pos_key, b["p"]), u)) @ turn(
                 rot(a.get("r", [0] * 3)), rot(b.get("r", [0] * 3)), u
             )
             body, local = {"HumanoidRootPart": root}, {}
+            note = {"rearShift": 0.0}
             for side in ("Left", "Right"):
                 if side in a.get("grips", {}) and side in b.get("grips", {}):
                     start = a["grips"][side]
@@ -294,6 +322,16 @@ def sample(take, kind):
                 rear, front = [lerp(a["staff"][j], b["staff"][j], u) for j in range(2)]
                 if (rear - front).length < 0.52:
                     raise ValueError("The polearm needs separated wrists.")
+                cfg = actor.get("polish", {})
+                if "staffSpan" in cfg:
+                    previous = rear
+                    try:
+                        rear, front = polish.staff(
+                            rear, front, cfg["staffSpan"], cfg.get("maxGripShift", 0.15)
+                        )
+                    except ValueError as exc:
+                        raise ValueError(f"{actor['id']} frame {f}: {exc}") from exc
+                    note["rearShift"] = (previous - rear).length
                 axis = aim(rear, front).to_3x3().to_4x4() @ rot([48, 0, 0])
                 for side, point, sign in (("Right", rear, 1), ("Left", front, -1)):
                     if (point - Vector((1.475 * sign, 0, 0))).length > 1.53:
@@ -332,7 +370,14 @@ def sample(take, kind):
                 local.update(rigid_stance(root, torso, stance))
             if kind == "R15":
                 pelvis = turn(pose(a, "LowerTorso", kind), pose(b, "LowerTorso", kind), u)
-                for side, default in actor.get("feet", {}).items():
+                if "polish" in actor:
+                    note["feet"], note["drop"] = polish.support(actor, root, pelvis, f)
+                    for side, goal in note["feet"].items():
+                        note["feet"][side], legs = polish.clear_shin(
+                            actor, root, pelvis, side, goal, f, leg_ik
+                        )
+                        local.update(legs)
+                for side, default in ({} if note.get("feet") else actor.get("feet", {})).items():
                     target = lerp(
                         a.get("feet", {}).get(side, default),
                         b.get("feet", {}).get(side, default),
@@ -357,7 +402,11 @@ def sample(take, kind):
                     if (
                         name in ("UpperTorso", "Torso", "LowerTorso")
                         or not any(x in name for x in ("Arm", "Hand", "Head"))
-                        or (a.get("grips") or b.get("grips"))
+                        or (
+                            a.get("grips")
+                            or b.get("grips")
+                            or (kind == "R15" and ("staff" in a or "staff" in b))
+                        )
                         and name != "Head"
                     ):
                         raise ValueError("Screen corrections require a free arm or head.")
@@ -369,5 +418,18 @@ def sample(take, kind):
                     @ tr(Vector(p["center"]) - Vector(p["joint"]))
                 )
             frame["actors"][actor["id"]] = {"root": root, "body": body, "pose": local}
+            if "polish" in actor:
+                frame["actors"][actor["id"]]["polish"] = note
         samples.append(frame)
+    polish.refine(take, samples, parts, leg_ik)
+    if take.get("strikes"):
+        kick_camera(take, samples)
+    if take.get("volleys") and not take.get("blocking"):
+        from volley import camera as volley_camera
+
+        volley_camera(take, samples)
+    if take.get("exchanges"):
+        from exchange import direct
+
+        direct(dict(take, rig=kind), parts, samples)
     return parts, origins, samples

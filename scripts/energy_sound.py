@@ -31,7 +31,84 @@ def energy(kind, rng, n, pitch, rate):
 
     sub, low, grain, hiss = band(95), band(360), band(2350), band(15100)
     width = 0.17
-    if kind == "tide":
+    if kind == "ratchet":
+        width = 0.32
+        phase = u * 6 + 11 * u**3
+        rattle = np.exp(-6 * (phase % 1))
+        v = (
+            (chirp(68 + 162 * u**2) * 0.49 + grain * 0.48 + hiss * 0.16 + chirp(471 + 96 * u) * 0.17)
+            * (0.3 + rattle)
+            * np.sqrt(u)
+            * (1 - u**12)
+        )
+    elif kind == "knuckle":
+        width = 0.19
+        weight = chirp(41 + 159 * np.exp(-49 * t)) * 0.84 + chirp(73 + 394 * np.exp(-92 * t)) * 0.46
+        v = np.tanh(1.6 * weight + 0.53 * sub) * np.exp(-10 * t)
+        v += 0.89 * (0.72 * hiss + grain + 0.51 * chirp(2110 - 1490 * u**0.14)) * np.exp(-124 * t)
+        v += 0.66 * low * np.exp(-22 * np.abs(t - 0.037))
+    elif kind == "slipstream":
+        width = 0.74
+        v = (grain * 0.61 + hiss * 0.18 + chirp(89 + 258 * (1 - u) ** 3) * 0.32 + low * 0.68) * np.maximum(
+            0, np.sin(np.pi * u)
+        ) ** 0.61
+        v *= 0.84 + 0.16 * np.sin(19 * t + 11 * t * u)
+    elif kind == "flagstone":
+        width = 0.36
+        v = (0.87 * low + 0.58 * grain + chirp(224 + 36 * np.exp(-42 * t)) * 0.41) * np.exp(-24 * t)
+        v += 0.6 * clicks(32) * np.exp(-7 * t)
+    elif kind == "induction":
+        width = 0.63
+        ramp = u if pitch > 0.65 else 1 - u
+        v = (
+            0.26 * chirp(43 + 154 * ramp * ramp)
+            + 0.27 * chirp(89 + 276 * ramp**3)
+            + 0.19 * grain
+            + 0.12 * hiss
+        )
+        v *= (0.41 + 0.59 * ramp) * (0.46 + 0.54 * np.sin(21 * t + 13 * t * u) ** 2)
+    elif kind == "pinch":
+        v = (0.35 * hiss + chirp(2200 - 2100 * u**0.38) * 0.54) * np.exp(-u * 6)
+        v += 0.41 * clicks(65) * np.exp(-u * 5)
+    elif kind == "pressure":
+        width = 0.49
+        v = (
+            0.92 * low
+            + 0.92 * sub
+            + 0.54 * hiss * np.exp(-31 * t)
+            + 1.02 * chirp(31 + 311 * np.exp(-56 * t))
+        ) * np.exp(-6.6 * t)
+        v = np.tanh(v * 1.04) + 0.34 * grain * np.exp(-5 * t)
+    elif kind == "flyby":
+        v = (0.7 * grain + 0.5 * hiss + 0.61 * chirp(630 - 448 * u**0.72)) * (
+            0.15 + np.exp(-(((u - 0.48) / 0.19) ** 2))
+        )
+    elif kind == "whitewater":
+        width = 0.68
+        v = (
+            (0.53 * grain + 0.58 * low + 0.31 * hiss + 0.77 * clicks(225))
+            * np.minimum(u * 11, 1)
+            * np.exp(-2.25 * u)
+        )
+    elif kind.startswith("contact_"):
+        # A short noisy contact excites independent inharmonic material modes.
+        freq, life, weight = {
+            "contact_steel": ((476, 1143, 2739, 4821), 0.19, 0.43),
+            "contact_glass": ((1102, 2554, 4327, 7259), 0.12, 0.21),
+            "contact_stone": ((93, 177, 329, 647), 0.062, 1.1),
+            "contact_ward": ((207, 492, 1284, 2227), 0.30, 0.83),
+        }[kind]
+        v = (hiss * 0.43 + grain * 0.85) * np.exp(-76 * t)
+        v += weight * (low + 0.64 * sub + chirp(44 + 175 * np.exp(-31 * t))) * np.exp(-12 * t)
+        for j, hz in enumerate(freq):
+            hz *= rng.uniform(0.97, 1.03)
+            v += 0.48 * chirp(hz * (1 + 0.037 * np.exp(-t * 53))) * np.exp(-t * (1 + 0.58 * j) / life)
+        if kind in ("contact_stone", "contact_glass"):
+            v += clicks(84) * 0.44 * np.exp(-3.1 * t)
+        if kind == "contact_ward":
+            v += 0.33 * chirp(2050 - 1740 * u**0.24) * np.exp(-4.6 * t)
+        width = 0.44
+    elif kind == "tide":
         width = 0.63
         v = (0.29 * sub + 0.42 * low + 0.13 * grain + 0.041 * hiss) * (
             0.46 + 0.16 * np.sin(9 * u) + 0.09 * band(3)
@@ -126,7 +203,7 @@ def energy(kind, rng, n, pitch, rate):
         lag = int(rate * delay)
         if lag < n:
             stereo[lag:, i % 2] += v[:-lag] * width * (0.74**i)
-    if kind == "pass":
+    if kind in ("pass", "flyby"):
         stereo[:, 0] *= np.sqrt(1 - u)
         stereo[:, 1] *= np.sqrt(u)
     return stereo

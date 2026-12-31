@@ -172,8 +172,10 @@ def solve_frame(project, sample_actor, parts, axes, goals, cap, prior):
 def fit(take, actor, parts, samples, probes, size, observed, args):
     if "corrections" in actor:
         raise ValueError("Fit from the original project, or clear existing corrections before refitting.")
-    if args.limb != "Head" and any(k.get("grips") for k in actor["keys"]):
-        raise ValueError("This arm uses grip IK. Correct the grip keys instead.")
+    if args.limb != "Head" and any(
+        k.get("grips") or (take["rig"] == "R15" and "staff" in k) for k in actor["keys"]
+    ):
+        raise ValueError("This arm uses grip IK. Correct the grip or staff keys instead.")
     if not 0 < args.limit <= 35:
         raise ValueError("Select a per-axis correction limit above 0 and at most 35 degrees.")
     axes = joint_axes(take["rig"], args.limb)

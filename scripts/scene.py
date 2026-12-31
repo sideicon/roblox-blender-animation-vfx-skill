@@ -249,6 +249,9 @@ def effects(tracks, parts, arms, samples, flow=False):
             glow=t["glow"],
             surface=surface,
         )
+        if t.get("studioProxy"):
+            ob.hide_render = True
+            ob.hide_viewport = True
         if t.get("follow"):
             bind(ob, arms[t["owner"]], t["follow"], centers[t["follow"]])
         if t.get("pair"):

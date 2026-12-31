@@ -8,6 +8,24 @@ table.sort(chunks, function(a,b) return a.Name < b.Name end)
 local strings = {}
 for i,v in ipairs(chunks) do strings[i] = v.Value end
 local clip = Http:JSONDecode(table.concat(strings))
+-- Expand once. Draw still performs a direct lookup for a seek or a fractional frame.
+if clip.packedFx==1 then
+    for _,d in ipairs(clip.fx) do
+        local keys=d.keys
+        for i,k in ipairs(keys) do
+            if type(k)=="number" then
+                keys[i]=keys[k]
+            else
+                if type(k[1])=="number" then
+                    k[1]=keys[k[1]][1]
+                elseif #k[1]==3 then
+                    for axis=4,12 do k[1][axis]=keys[1][1][axis] end
+                end
+                if type(k[2])=="number" then k[2]=keys[k[2]][2] end
+            end
+        end
+    end
+end
 local Player = {Duration = #clip.frames / clip.fps, Rig = clip.rig}
 local active = {}
 local levels = {mobile=1, balanced=2, full=3, auto=3}

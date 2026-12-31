@@ -86,6 +86,18 @@ def compile_take(source, args):
             t.pop(k, None)
     if v == 4:
         showcase(t)
+    if t.get("strikes"):
+        from kinetic import compile_strikes
+
+        compile_strikes(t)
+    if t.get("volleys"):
+        from volley import compile_volleys
+
+        compile_volleys(t)
+    if any("resonance" in e for e in t.get("fx", [])):
+        from resonance import compile_fields
+
+        compile_fields(t)
     layers = []
     for d in t.get("layers", []):
         if level(d.get("minTier", 3)) > (v or 3) or d.get("track", "").startswith(tuple(disabled)):
@@ -99,7 +111,20 @@ def compile_take(source, args):
                 d["filaments"] = 1
             if scale != 1:
                 d["length"] = max(2, round(d.get("length", 6) * scale))
-        else:
+        elif kind not in (
+            "dial",
+            "rupture",
+            "pressure",
+            "mantle",
+            "breaker",
+            "conduit",
+            "nova",
+            "coil",
+            "gauntlet",
+            "slipstream",
+            "paving",
+            "salvo",
+        ):
             defaults = {"arcs": 4, "fissures": 9, "wake": 86, "splash": 86}
             if scale != 1:
                 d["count"] = max(1, round(d.get("count", defaults.get(kind, 86)) * scale))
@@ -283,6 +308,8 @@ def showcase(t):
 
 
 def ranks(d):
+    if "budget" in d:
+        return d["budget"]
     # Never break up segmented hoops, arcs, or wind streamers.
     _, style, name = d["name"].split(".", 2)
     label = re.sub(r"[-\d.]+$", "", name)

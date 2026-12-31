@@ -229,6 +229,77 @@ def measure(a, b, blade=False, tolerance=2):
     return data
 
 
+class MotionMap:
+    """Keep shot-local pixel counts and compare signed silhouette changes."""
+
+    def __init__(self, shape, first):
+        self.first = first
+        self.last = None
+        self.missing, self.extra, self.motion = np.zeros((3, *shape), dtype=np.uint32)
+        self.count = 0
+        self.agree = self.total = 0
+        self.worst = None
+
+    def update(self, a, b, valid):
+        self.missing += a & ~b
+        self.extra += b & ~a
+        ratio = None
+        error = 0
+        if self.last is not None:
+            left, right, visible = self.last
+            # An occluder moving out of the way is not subject movement.
+            overlap = visible & valid
+            da = (a ^ left) & overlap
+            db = (b ^ right) & overlap
+            shared = da & db & (a == b)
+            union = da | db
+            diff = union & ~shared
+            self.motion += diff
+            total = int(union.sum())
+            error = int(diff.sum())
+            if total:
+                self.total += total
+                self.agree += total - error
+                ratio = (total - error) / total
+            if error and (not self.worst or error > self.worst["pixels"]):
+                self.worst = {"frame": self.first + self.count, "pixels": error}
+        self.last = a, b, valid
+        self.count += 1
+        return {"motionAgreement": ratio, "motionMismatchPx": error}
+
+    def save(self, out):
+        h, w = self.motion.shape
+        name = f"motion-{self.first:05d}.png"
+        pad = max(32, w // 14)
+        page = Image.new("RGB", (3 * w, h + pad), INK)
+        pen = ImageDraw.Draw(page)
+        font = ImageFont.load_default(size=max(10, round(w * 0.026)))
+        peak = max(1, int(max(self.extra.max(), self.missing.max(), self.motion.max())))
+        panes = [
+            (self.missing, CYAN, "Missing"),
+            (self.extra, ORANGE, "Extra"),
+            (self.motion, (207, 164, 255), "Motion mismatch"),
+        ]
+        for i, (data, tint, label) in enumerate(panes):
+            # Shared square-root scaling keeps a fast, thin blade visible beside a long hold.
+            intensity = np.sqrt(data.astype(float) / peak)[:, :, None]
+            pixels = np.array([18, 27, 43]) * (1 - intensity) + np.array(tint) * intensity
+            page.paste(Image.fromarray(pixels.astype("uint8")), (i * w, pad))
+            pen.text((i * w + 8, pad // 2), label, fill=tint, font=font, anchor="lm")
+        page.save(out / name)
+        return {
+            "start": self.first,
+            "end": self.first + self.count - 1,
+            "image": name,
+            "scalePeak": peak,
+            "motionAgreement": self.agree / self.total if self.total else None,
+            "worstTransition": self.worst,
+            "missingPixelFrames": int(self.missing.sum()),
+            "extraPixelFrames": int(self.extra.sum()),
+            "mismatchPixelFrames": int(self.motion.sum()),
+        }
+
+
 def panel(a, b, src, dst, i, d, blade):
     w, h = src.size
     pad = max(28, round(w * 0.061))
@@ -306,7 +377,13 @@ def run(a):
     rows = []
     totals = [0, 0]
     video = None
+    maps = []
+    current = None
     with ExitStack() as stack:
+        ignore = (
+            stack.enter_context(frames(a.ignore_mask, 0, size, a.fps, a.frames)) if a.ignore_mask else None
+        )
+        valid = np.ones(size[::-1], dtype=bool)
         sides = []
         for side in ("source", "candidate"):
             options = vars(a)
@@ -350,6 +427,13 @@ def run(a):
                     )
                 (src, ref), (dst, actual) = pair
                 i = len(rows)
+                if ignore:
+                    exclusion = next(ignore, None)
+                    if exclusion is None:
+                        raise ValueError("The local ignore mask ends before the comparison.")
+                    valid = ~binary(exclusion, "white", 128, None)
+                    ref &= valid
+                    actual &= valid
                 for side, mask in enumerate((ref, actual)):
                     totals[side] += int(mask.sum())
                 markers = [
@@ -360,18 +444,27 @@ def run(a):
                 if cut:
                     shots.append((i, {lag: [0, 0] for lag in scores}))
                     window.clear()
+                    if a.motion_map:
+                        if current is not None:
+                            maps.append(current.save(a.out))
+                        current = MotionMap(ref.shape, i)
                 if radius:
-                    window.append((np.packbits(ref), np.packbits(actual)))
+                    window.append((np.packbits(ref), np.packbits(actual), np.packbits(valid)))
                     if len(window) == window.maxlen:
                         center = window[radius][0]
                         for lag, score in scores.items():
                             other = window[radius + lag][1]
                             common = int(np.unpackbits(center & other).sum())
-                            union = int(np.unpackbits(center | other).sum())
+                            visible = window[radius][2] & window[radius + lag][2]
+                            union = int(np.unpackbits((center | other) & visible).sum())
                             for dest in (score, shots[-1][1][lag]):
                                 dest[0] += common
                                 dest[1] += union
                 data = measure(ref, actual, a.blade, a.edge_px)
+                if current is not None:
+                    data.update(current.update(ref, actual, valid))
+                if ignore:
+                    data["excludedPx"] = int((~valid).sum())
                 if a.source_points:
                     data.update(directed(*markers, [] if cut else rows, a.roi))
                 rows.append(
@@ -443,6 +536,9 @@ def run(a):
         "bothEmpty": len(rows) - len(live),
         "worst": sorted(live, key=lambda r: r["iou"])[:8],
     }
+    if current is not None:
+        maps.append(current.save(a.out))
+        report["motionMaps"] = maps
     if radius:
         curve = {lag: inter / union for lag, (inter, union) in scores.items() if union}
         if curve:
@@ -523,6 +619,16 @@ def main():
     p.add_argument("--fps", type=float, required=True)
     p.add_argument("--size", type=int, nargs=2, default=[640, 360])
     p.add_argument("--frames", type=int)
+    p.add_argument(
+        "--motion-map",
+        action="store_true",
+        help="Write per-shot missing, extra and direction-of-change heat maps",
+    )
+    p.add_argument(
+        "--ignore-mask",
+        type=Path,
+        help="White excludes foreground clutter from both masks, starting at comparison frame zero",
+    )
     p.add_argument("--roi", nargs=4, type=int, metavar=("X", "Y", "W", "H"))
     p.add_argument(
         "--search-lag",

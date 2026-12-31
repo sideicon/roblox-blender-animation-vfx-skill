@@ -1,5 +1,7 @@
 # Two-handed beam mechanics
 
+For a keyed face, simulated streamers, a traveling energy front or waves timed to the actual beam, see [Resonance](resonance.md). Turn off `wind` when replacing the two built-in strips with simulated cloth.
+
 For a paired grip, put `grips` in each relevant actor key. Both ends of an interpolated interval need the entry. Targets are local to the shoulder midpoint, expressed in the torso axes in studs. For example, `"grips":{"Right":[0.66,0.22,-1.48],"Left":[-0.66,0.22,-1.48]}` braces the hands forward. R15 solves a two-link arm with the wrist aligned. R6 rotates a single rigid arm. Keep the goal inside the arm's reach and use `r6grips` to adjust its projected direction. Leave out a side to key that arm directly. Use `feet` or `r6stance` to resist the recoil.
 
 ```json

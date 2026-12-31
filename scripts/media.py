@@ -132,6 +132,15 @@ def encode(a):
     if missing:
         raise SystemExit(f"Missing {len(missing)} frames, starting at {missing[0]}")
     out = a.out or a.project / ("blocking.mp4" if data.get("blocking") else "film.mp4")
+    if a.before_video:
+        if a.no_replay or not (a.project / "replay.json").is_file():
+            raise SystemExit("--before-video needs a project with replay data and replay enabled.")
+        if (
+            not a.before_video.is_file()
+            or a.before_video.suffix.lower() != ".mp4"
+            or a.before_video.resolve() == out.resolve()
+        ):
+            raise SystemExit("Choose a separate existing MP4 for --before-video.")
     if not a.no_replay and (a.project / "replay.json").is_file() and out.with_suffix(".html").exists():
         raise SystemExit("A replay with that name already exists. Use a new --out or --no-replay.")
     cmd = [
@@ -175,7 +184,7 @@ def encode(a):
     if not a.no_replay and (a.project / "replay.json").is_file():
         from replay import write
 
-        write(a.project, video=out, embed=a.embed_replay)
+        write(a.project, video=out, embed=a.embed_replay, before=a.before_video, orbit=not a.no_orbit)
 
 
 def preview(a):
@@ -255,7 +264,7 @@ def preview(a):
 def compare(a):
     """Stack source and render on the take clock. Only the second input can supply audio."""
     take = json.loads((a.project / "take.json").read_text(encoding="utf-8"))
-    render = a.project / ("blocking.mp4" if take.get("blocking") else "film.mp4")
+    render = a.video or a.project / ("blocking.mp4" if take.get("blocking") else "film.mp4")
     fps, count = take["fps"], take["frames"]
     w, h = take["size"]
     if a.start < 0 or a.width < 240 or a.width % 2:
@@ -348,6 +357,8 @@ if __name__ == "__main__":
     mux.add_argument("project", type=Path)
     mux.add_argument("--frames", type=Path)
     mux.add_argument("--out", type=Path)
+    mux.add_argument("--no-orbit", action="store_true", help="Leave 3D data out of the replay page")
+    mux.add_argument("--before-video", type=Path, help="Original MP4 on the same clock for A/B replay")
     mode = mux.add_mutually_exclusive_group()
     mode.add_argument("--no-replay", action="store_true", help="Skip the offline replay page")
     mode.add_argument(
@@ -370,6 +381,7 @@ if __name__ == "__main__":
     review.add_argument("source", type=Path)
     review.add_argument("project", type=Path)
     review.add_argument("out", type=Path)
+    review.add_argument("--video", type=Path, help="Use a custom encoded movie for the second panel")
     review.add_argument("--width", type=int, default=1024, help="Width of each panel in pixels")
     review.add_argument("--start", type=float, default=0, help="First input offset in seconds")
     review.add_argument("--before", action="store_true", help="Label panels Before and After")

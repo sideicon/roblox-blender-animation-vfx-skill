@@ -10,6 +10,8 @@ from beam import clamp, eye_guard, smooth
 from mathutils import Vector
 from motion import TO_BLENDER as B
 from motion import matrix, reference
+import resonance
+import kinetic
 
 UP = Vector((0, 1, 0))
 X = Vector((1, 0, 0))
@@ -394,8 +396,14 @@ PALETTES = {
         ("DDFFFF", 1.95),
     ],
 }
+PALETTES["salvo"] = [("63EEFF", 2.8), ("FF3976", 2.6), ("FFF2C4", 4), ("E6A44D", 1.8)]
 PALETTES["blade"] = PALETTES["ribbon"]
 PALETTES["splash"] = PALETTES["wake"]
+PALETTES["dial"] = [("FBFFFF", 3.6), ("1EEFFF", 2.8), ("3855EA", 1.7)]
+PALETTES["rupture"] = [("272035", 0), ("40314E", 0), ("F4541F", 2.5), ("FFC98A", 3.6)]
+PALETTES["pressure"] = [("EFFFFF", 4.1), ("69EDFF", 2.5), ("306FFF", 1.9)]
+PALETTES.update(resonance.PALETTES)
+PALETTES.update({k: kinetic.palette({}) for k in kinetic.KINDS})
 
 
 def sampler(d, take, tracks, samples):
@@ -481,10 +489,31 @@ def sampler(d, take, tracks, samples):
     if times and (times[0] < d["f"] - 1 or times[-1] > d["end"]):
         raise ValueError(f"{name}: extend the layer range to cover the moving tip.")
     seed = d.get("seed", take.get("seed", 0) + sum((j + 1) * ord(c) for j, c in enumerate(name)))
+    if kind in ("dial", "rupture", "pressure"):
+        from impact import mesh_pass
+
+        render = mesh_pass(d, take, samples, seed)
+    if kind in resonance.PALETTES:
+        render = resonance.sampler(d, take, tracks, samples)
+    if kind in kinetic.KINDS:
+        from kinetic_mesh import sampler as strike_sampler
+
+        render = strike_sampler(d, take, samples)
+
+    if kind == "salvo":
+        from volley import sampler as volley_sampler
+
+        render = volley_sampler(d, take, tracks)
 
     def draw(f):
         mesh = Drawing()
-        if kind == "arcs":
+        if (
+            kind in ("dial", "rupture", "pressure", "salvo")
+            or kind in resonance.PALETTES
+            or kind in kinetic.KINDS
+        ):
+            render(mesh, f, interval(d, f))
+        elif kind == "arcs":
             arcs(d, f, mesh, tracks, seed, eye_mask(d, take, samples[f], f, tracks))
         elif kind == "fissures":
             fissures(d, f, mesh, seed)

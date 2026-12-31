@@ -1,10 +1,27 @@
 # Roblox Animation & VFX in Blender
 
-**Very early beta** · [Apache 2.0](LICENSE) · Codex and Claude
+**Very early beta · v0.7** · [Apache 2.0](LICENSE) · Codex and Claude
 
 Turn a clip or an original brief into an editable Blender scene, a video with synchronized effects and sound, and an optional Roblox Studio package. Choose R15 or R6, review the poses, then refine the motion, camera and effects together.
 
 [Install for Codex or Claude](#install) · [Compare all four tiers](#compare-all-four-tiers) · [Rig references](#rig-references) · [Setup guide](references/build.md)
+
+## Armageddon · Eclipse Crown
+
+An R15 knight summons two wings of light, cleaves the causeway and sends ten blades after the watchman. This silent excerpt contains bright effects and fast cuts.
+
+[![An armored knight draws a greatsword, unfurls luminous wings and sends a volley of blades across an observatory toward the watchman.](https://raw.githubusercontent.com/sideicon/roblox-blender-animation-vfx-skill/c59da2e7c45349c914eb3f44e16e76489633c6b6/previews/eclipse-crown.gif)](https://raw.githubusercontent.com/sideicon/roblox-blender-animation-vfx-skill/c59da2e7c45349c914eb3f44e16e76489633c6b6/previews/eclipse-crown.gif)
+
+The full 14-second film uses 19 shots and 179 sound cues. The scene and characters were built for this showcase. The installers include neutral rigs and the reusable tools for staging your own sequence.
+
+## What’s new in v0.7
+
+- **[3D orbit in every new replay](references/orbit.md)** lets you pause on a hit, press **O** and drag around the action. Follow either fighter, inspect a target from above or hide effects to check a grip. Press **O** again to see the same instant through the film camera. Orbit uses simplified geometry and WebGL 2. The movie still works without WebGL.
+- **[Staggered attacks](references/volley.md)** form blades, shards or orbs around a joint. Each one follows its own arc to a moving or fixed target. Time the impact sounds, camera recoil and final burst independently of the number of visual layers.
+- **[Impact review](references/orbit.md#catch-hidden-impacts)** flags off-screen hits and stage boxes that can hide a contact. Build a shot board with `--impacts` to inspect those frames together.
+- **[Studio moves](assets/studio-use.md)** now equip weapon and shield pieces by default when you mark their roles. You can opt out for avatars that already carry the prop.
+
+Upgrading from v0.2? This release also includes [foot plants and two-handed grips](references/polish.md), [combat reactions and camera direction](references/direction.md), [eye acting, cloth and water](references/resonance.md), and [projected punches, hit stops and side-by-side review](references/kinetic.md).
 
 ## Showcase
 
@@ -54,9 +71,9 @@ Choose the app you use. The skill folder stays named `roblox-blender` so existin
 
 | App | Download | Start a request |
 | --- | --- | --- |
-| [Claude Code](#claude-code) | [Claude skill ZIP](https://github.com/sideicon/roblox-blender-animation-vfx-skill/releases/download/v0.2.0-beta.1/roblox-blender-claude.zip) | `/roblox-blender` |
-| [Claude on the web](#claude-on-the-web) | [Upload-ready ZIP](https://github.com/sideicon/roblox-blender-animation-vfx-skill/releases/download/v0.2.0-beta.1/roblox-blender-claude.zip) | Ask Claude to use the Roblox Blender skill |
-| [Codex](#codex) | [Codex skill ZIP](https://github.com/sideicon/roblox-blender-animation-vfx-skill/releases/download/v0.2.0-beta.1/roblox-blender.zip) | `$roblox-blender` |
+| [Claude Code](#claude-code) | [Claude skill ZIP](https://github.com/sideicon/roblox-blender-animation-vfx-skill/releases/download/v0.7.0-beta.1/roblox-blender-claude.zip) | `/roblox-blender` |
+| [Claude on the web](#claude-on-the-web) | [Upload-ready ZIP](https://github.com/sideicon/roblox-blender-animation-vfx-skill/releases/download/v0.7.0-beta.1/roblox-blender-claude.zip) | Ask Claude to use the Roblox Blender skill |
+| [Codex](#codex) | [Codex skill ZIP](https://github.com/sideicon/roblox-blender-animation-vfx-skill/releases/download/v0.7.0-beta.1/roblox-blender.zip) | `$roblox-blender` |
 
 ### Claude Code
 
@@ -70,7 +87,7 @@ For just one project, use `.claude/skills/roblox-blender` in that project instea
 
 ### Claude on the web
 
-1. Download [roblox-blender-claude.zip](https://github.com/sideicon/roblox-blender-animation-vfx-skill/releases/download/v0.2.0-beta.1/roblox-blender-claude.zip) and keep it zipped.
+1. Download [roblox-blender-claude.zip](https://github.com/sideicon/roblox-blender-animation-vfx-skill/releases/download/v0.7.0-beta.1/roblox-blender-claude.zip) and keep it zipped.
 2. Open **Customize → Skills → + → Create skill → Upload a skill**. Select the downloaded ZIP and enable the skill.
 3. Start a chat and ask Claude to use the Roblox Blender skill. Try an original brief or provide frames and timing notes from a clip you have permission to use.
 
@@ -78,7 +95,7 @@ Both packages contain the reference models, scripts and a neutral template. Host
 
 ### Codex
 
-Run this command or extract the [Codex ZIP](https://github.com/sideicon/roblox-blender-animation-vfx-skill/releases/download/v0.2.0-beta.1/roblox-blender.zip) into `~/.codex/skills/`. Check for `~/.codex/skills/roblox-blender/SKILL.md` and restart Codex.
+Run this command or extract the [Codex ZIP](https://github.com/sideicon/roblox-blender-animation-vfx-skill/releases/download/v0.7.0-beta.1/roblox-blender.zip) into `~/.codex/skills/`. Check for `~/.codex/skills/roblox-blender/SKILL.md` and restart Codex.
 
 ```sh
 git clone --depth 1 https://github.com/sideicon/roblox-blender-animation-vfx-skill.git "$HOME/.codex/skills/roblox-blender"
@@ -102,7 +119,7 @@ The skill guides the assistant through inspecting the footage, planning shots an
 | --- | --- |
 | Blender scene | Editable rig, poses, camera, lights, effect collections and sound strips |
 | Render and audio | MP4, stereo mix and individual WAV cues. Music and voices are off by default. |
-| Offline replay | Chapter loops, cue jumps, quarter-speed playback, frame stepping and camera-correct motion paths |
+| Offline replay | 3D orbit, chapter loops, frame stepping, motion paths, cue jumps and optional before-and-after wipe |
 | Review | Measured contact windows, lens crossings, effect counts and optional reference silhouette comparisons |
 | Take | A JSON timeline you can edit and rebuild for a different rig or timing |
 | Optional Studio files | Preview place, insertable model, cutscene and reusable move |
@@ -142,9 +159,11 @@ python scripts/render.py output/guard --width 960 --samples 6 --cull
 python scripts/media.py encode output/guard --embed-replay
 ```
 
+Open `output/guard/film.html`. Pause during the swing, press **O** and drag to inspect the shield from the side. Try the [eight-blade study](references/volley.md#first-study) for a second example.
+
 ## Customize and give feedback
 
-To check changes from a repository checkout, run `python tools/test_showcase.py` with the Blender Python runtime. The tests cover blade attachment, paired rigs, lens crossings and offline replay generation. For the full motion study, run `python scripts/audit.py output/matrix.csv --tiers 1 2 3 4`.
+To check changes from a repository checkout, run `python -m unittest discover -s tools` with the Blender Python runtime. The tests cover blade attachment, paired rigs, lens crossings, impact timing, motion, orbit data and offline replay generation. For the full motion study, run `python scripts/audit.py output/matrix.csv --tiers 1 2 3 4`.
 
 - [Detail and playback](references/quality.md) explains the four creative tiers and the independent performance settings.
 - [Weapon studies](references/combat.md) covers effort, timing and off-hand shields.

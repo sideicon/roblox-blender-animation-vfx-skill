@@ -149,7 +149,25 @@ def mix(take, source, out):
         if abs(pan) > 1:
             raise ValueError("Pan must be between -1 and 1")
         data *= 10 ** (cue.get("db", -6) / 20) / peak
-        data *= [min(1, 1 - pan), min(1, 1 + pan)]
+        if "panKeys" in cue:
+            keys = cue["panKeys"]
+            if (
+                not keys
+                or any(
+                    len(k) != 2
+                    or type(k[0]) != int
+                    or not 0 <= k[0] < take["frames"]
+                    or not -1 <= k[1] <= 1
+                    for k in keys
+                )
+                or any(a[0] >= b[0] for a, b in zip(keys, keys[1:]))
+            ):
+                raise ValueError("Use increasing panKeys with frame and pan in -1..1.")
+            x, y = zip(*keys)
+            route = np.interp((start + np.arange(len(data))) * take["fps"] / RATE, x, y)
+            data *= np.column_stack([np.sqrt(1 - route), np.sqrt(1 + route)])
+        else:
+            data *= [min(1, 1 - pan), min(1, 1 + pan)]
         fade = min(len(data), round(0.009 * RATE))
         data[-fade:] *= np.linspace(1, 0, fade)[:, None]
         master[start : start + len(data)] += data

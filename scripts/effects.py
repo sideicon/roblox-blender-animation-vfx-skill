@@ -17,6 +17,10 @@ def build(take, kind, samples):
             from beam import beam
 
             beam(e, index, take, kind, samples, tracks)
+            if "resonance" in e:
+                from resonance import response
+
+                response(take, e, index, samples, tracks)
             return
         owner = e.get("actor", take["actors"][0]["id"])
         part = e.get("part", "RightHand")
@@ -507,6 +511,25 @@ def build(take, kind, samples):
                             4.0,
                             "needle",
                         )
+            elif style == "footfall":
+                # Sample once on landing. Dust should stay on the floor as the boot lifts.
+                for j, (d, length, speed) in enumerate(shards):
+                    direction = Vector((d.x, 0, d.y))
+                    distance = 0.48 + length * 0.34 * (1 - (1 - u) ** 3)
+                    p = origin.translation + direction * distance
+                    p.y += 0.018 + scale * 0.54 * speed * u * (1 - u)
+                    if j % 3:
+                        width = 0.027 * scale * (1 - u) ** 2
+                        line(f"skid{j}", p - direction * (0.31 * scale * (1 - u)), p, width, color, 2.3)
+                    else:
+                        w = 0.1 * scale * speed * (1 - u * u)
+                        key(
+                            f"grit{j}",
+                            tr(p) @ rot((270 * u, j * 41, u * 140)),
+                            [w, w * 0.48, w * 1.8],
+                            accent,
+                            0.3,
+                        )
             elif style == "debris":
                 for j, (d, length, speed) in enumerate(shards):
                     p = Vector((d.x, abs(d.y), d.z)) * length * u * speed * 1.45
@@ -534,7 +557,7 @@ def build(take, kind, samples):
                 )
             else:
                 raise ValueError(f"Unknown effect {style}")
-        if style in ("burst", "debris", "bolt", "quake") and "point" not in e:
+        if style in ("burst", "debris", "bolt", "quake", "footfall") and "point" not in e:
             for item in bucket.values():
                 item["release"] = {
                     "part": part,
@@ -546,4 +569,24 @@ def build(take, kind, samples):
     for index, effect in enumerate(take.get("fx", [])):
         if level(effect.get("minTier", 1)) <= take.get("detail", {}).get("vfx", 3):
             add_effect(index, effect)
+    if (
+        take.get("exchanges")
+        or take.get("breakables")
+        or any(d["kind"] == "dial" for d in take.get("layers", []))
+    ):
+        from impact import tracks as reactions
+
+        tracks.extend(reactions(take, samples))
+    if any("expression" in a or a.get("streamers") for a in take["actors"]):
+        from performance import attachments
+
+        tracks.extend(attachments(dict(take, rig=kind), samples))
+    if take.get("strikes") and not take.get("blocking"):
+        from kinetic import tracks as strike_tracks
+
+        tracks.extend(strike_tracks(take, samples))
+    if take.get("volleys") and not take.get("blocking"):
+        from volley import tracks as volley_tracks
+
+        tracks.extend(volley_tracks(take, samples))
     return trim(take, tracks)

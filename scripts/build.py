@@ -12,28 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bpy
 import detail
 from effects import build as effects
-from motion import cf, r6name, rot, sample, tr
+from motion import decor, sample
 from scene import setup
 from sound import mix
-
-
-def decor(take, kind):
-    for a in take["actors"]:
-        a["palette"] = {
-            "skin": "FFBE87",
-            "shirt": "2666CA",
-            "sleeve": "182345",
-            "legs": "202746",
-            "shoe": "F2FCFF",
-            **a.get("palette", {}),
-        }
-        a["extras"] = [dict(d) for d in a.get("extras", []) if d.get("rig", kind) == kind]
-        for d in a["extras"]:
-            if kind == "R6":
-                d["part"] = r6name(d["part"])
-                d["p"] = d.get("r6p", d["p"])
-    for d in take.get("stage", []) + [d for a in take["actors"] for d in a["extras"]]:
-        d["cf"] = cf(tr(d["p"]) @ rot(d.get("r", [0, 0, 0])))
 
 
 def main():
@@ -88,6 +69,20 @@ def main():
         from combat_fx import sync
 
         sync(take, samples)
+    if take.get("exchanges"):
+        from impact import score
+
+        if not source.get("_compiled"):
+            score(take, samples)
+        (out / "direction.json").write_text(json.dumps(samples[0]["direction"], indent=2), encoding="utf-8")
+    if take.get("strikes") and not args.blocking and not source.get("_compiled"):
+        from kinetic import score as score_strikes
+
+        score_strikes(take, samples)
+    if take.get("volleys") and not args.blocking and not source.get("_compiled"):
+        from volley import score as score_volleys
+
+        score_volleys(take, samples)
     cues = mix(take, args.take.resolve().parent, out)
     for cue in cues:
         if "file" in cue:
@@ -109,6 +104,12 @@ def main():
     from replay import analyze
 
     analyze(out, take, parts, samples, tracks)
+    if any("polish" in a for a in take["actors"]):
+        from polish import audit
+
+        (out / "motion-report.json").write_text(
+            json.dumps(audit(take, parts, samples), indent=2), encoding="utf-8"
+        )
     report = {
         "detail": take.get("detail", {}),
         "profile": take.get("optimize", "full"),

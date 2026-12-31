@@ -1,4 +1,4 @@
 interface:
   display_name: "Roblox Animation in Blender"
-  short_description: "Animate R15 and R6 with tiered VFX, motion and sound"
-  default_prompt: "Use $roblox-blender to adapt my uploaded clip into an editable Blender animation, a video with selectable effect and sound tiers, and a Roblox Studio package."
+  short_description: "Animate R15 or R6 with VFX, sound and 3D orbit replay"
+  default_prompt: "Use $roblox-blender to adapt my uploaded clip into an editable Blender animation, a video with layered effects and sound, an offline replay with 3D orbit, and a Roblox Studio package."

@@ -84,7 +84,57 @@ def sequence(parent, take, name, parts, origin, samples):
     return seq
 
 
-def runtime_data(take, parts, origins, samples, tracks):
+def pack_tracks(tracks):
+    """Keep the frame clock, share exact repeats, and abbreviate constant orientations."""
+    result = []
+    for track in tracks:
+        keys = track["keys"]
+        packed = []
+        mats, sizes, seen = {}, {}, {}
+        for index, (m, s) in enumerate(keys, 1):
+            pose, scale = tuple(m), tuple(s)
+            if (pose, scale) in seen:
+                packed.append(seen[pose, scale])
+                continue
+            seen[pose, scale] = index
+            raw = m[:3] if index > 1 and m[3:] == keys[0][0][3:] else m
+            packed.append([mats.get(pose, raw), sizes.get(scale, s)])
+            mats.setdefault(pose, index)
+            sizes.setdefault(scale, index)
+        result.append(dict(track, keys=packed))
+    return result
+
+
+def unpack_tracks(tracks):
+    """Mirror the Studio player in the offline checker. References are one-based and backward only."""
+    result = []
+    for track in tracks:
+        keys = []
+
+        def at(i):
+            if not 1 <= i <= len(keys):
+                raise ValueError("Broken packed FX reference")
+            return keys[i - 1]
+
+        for k in track["keys"]:
+            if type(k) == int:
+                keys.append(at(k))
+                continue
+            m, s = k
+            if type(m) == int:
+                m = at(m)[0]
+            elif len(m) == 3:
+                m = m + at(1)[0][3:]
+            if type(s) == int:
+                s = at(s)[1]
+            if len(m) != 12 or len(s) != 3:
+                raise ValueError("Invalid packed FX key")
+            keys.append([m, s])
+        result.append(dict(track, keys=keys))
+    return result
+
+
+def runtime_data(take, parts, origins, samples, tracks, report=None):
     from blades import definition
 
     data = {
@@ -93,7 +143,7 @@ def runtime_data(take, parts, origins, samples, tracks):
         "rig": take["rig"],
         "fps": take["fps"],
         "parts": parts,
-        "stage": take.get("stage", []),
+        "stage": [prop for prop in take.get("stage", []) if not prop.get("filmOnly")],
         "actors": [],
         "frames": [],
         "fx": tracks,
@@ -139,7 +189,29 @@ def runtime_data(take, parts, origins, samples, tracks):
                 "centers": centers,
             }
         )
-    return json.dumps(data, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
+
+    def dump():
+        return json.dumps(data, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
+
+    raw = dump()
+    if not take.get("compactStudio"):
+        return raw
+    data["fx"] = pack_tracks(tracks)
+    data["packedFx"] = 1
+    if unpack_tracks(data["fx"]) != tracks:
+        raise ValueError("Studio compression changed the sample stream.")
+    compressed = dump()
+    saved = min(len(raw), len(compressed))
+    if report is not None:
+        report.update(
+            filmStageEntries=len(take.get("stage", [])),
+            studioStageEntries=len(data["stage"]),
+            unpackedBytes=len(raw),
+            storedBytes=saved,
+            savedBytes=len(raw) - saved,
+            keys=sum(len(k["keys"]) for k in tracks),
+        )
+    return compressed if len(compressed) < len(raw) else raw
 
 
 def package(take, parts, origins, samples, tracks, out):
@@ -173,7 +245,10 @@ def package(take, parts, origins, samples, tracks, out):
             cue.get("asset_id", ""),
         )
     chunks = item(folder, "Folder", "Timeline")
-    encoded = runtime_data(take, parts, origins, samples, tracks)
+    stats = {}
+    encoded = runtime_data(take, parts, origins, samples, tracks, stats)
+    if stats:
+        (studio / "timeline-size.json").write_text(json.dumps(stats, indent=2), encoding="utf8")
     for i in range(0, len(encoded), 48000):
         prop(
             item(chunks, "StringValue", f"{i // 48000:06d}"),

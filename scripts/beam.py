@@ -110,7 +110,7 @@ def beam(e, index, take, kind, samples, tracks):
         body = frame["actors"][owner]["body"]
         return sum((body[p] @ Vector(offset) for p, offset in grips), Vector()) * 0.5
 
-    if "focus" in e:
+    if "focus" in e and not any(a["id"] == owner and "expression" in a for a in take["actors"]):
         begin, end = e["focus"]
         for f in range(begin, end + 1):
             w = smooth((f - begin) / (end - begin))
